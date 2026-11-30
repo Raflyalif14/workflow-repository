@@ -96,7 +96,7 @@ export function ApprovalActionDialog({
         setReviewedRevision((prev) => prev !== undefined ? prev : projectQuery.data?.pic_revision);
       }
     }
-  }, [open, action, item?.id, projectQuery.data?.pic, projectQuery.data?.pic_revision]);
+  }, [open, action, item?.id, item?.category, projectQuery.data?.pic, projectQuery.data?.pic_revision]);
 
   if (!item) return null;
 

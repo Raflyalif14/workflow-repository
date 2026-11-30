@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { DocumentAccessError, DocumentAccessService } from '../services/document-access.service';
 import { OutputDocumentService } from '../services/output-document.service';
-import { sendError, sendSuccess } from '../utils/response.util';
+import { sendError } from '../utils/response.util';
 
 const target = z.object({ source: z.enum(['OFFICIAL', 'OUTPUT']), sourceId: z.string().uuid() });
 export class DocumentAccessController {

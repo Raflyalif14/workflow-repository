@@ -1,8 +1,8 @@
-import { getIntlLocale, translate, translateOutputName } from "@/i18n";
+import { getActiveLanguage, getIntlLocale, translate, translateOutputName, type AppLanguage } from "@/i18n";
 import { formatDocumentCategory } from "./document-surface-ux";
 import {LIST_PAGE_SIZE} from './list-pagination';
 import type { OutputRepositoryItem } from "@/hooks/use-output-documents";
-import type { DocumentCategory, DocumentItem, DocumentStatus } from "@/types/document";
+import type { DocumentItem, DocumentStatus } from "@/types/document";
 
 export type RepositoryItem =
   | { sourceType: "OFFICIAL"; sourceId: string; document: DocumentItem }
@@ -202,15 +202,15 @@ export type RepositoryCategoryOption = {
   label: string;
 };
 
-function isOtherCategoryOption(value: string, label: string): boolean {
+function isOtherCategoryOption(value: string, label: string, language: AppLanguage): boolean {
   const normalizedValue = value.trim().toUpperCase();
   const normalizedLabel = label.trim().toLocaleLowerCase();
   return normalizedValue === "OTHER"
-    || normalizedLabel === translate("copy.other").trim().toLocaleLowerCase();
+    || normalizedLabel === translate("copy.other", {}, language).trim().toLocaleLowerCase();
 }
 
 /** Build deduplicated category filter options from currently accessible items, keeping "Other" last. */
-export function buildRepositoryCategoryOptions(items: readonly RepositoryItem[]): RepositoryCategoryOption[] {
+export function buildRepositoryCategoryOptions(items: readonly RepositoryItem[], language: AppLanguage = getActiveLanguage()): RepositoryCategoryOption[] {
   const seenValues = new Set<string>(["ALL"]);
   const seenLabels = new Set<string>();
   const regularOptions: RepositoryCategoryOption[] = [];
@@ -223,16 +223,16 @@ export function buildRepositoryCategoryOptions(items: readonly RepositoryItem[])
     if (item.sourceType === "OUTPUT") {
       value = item.output.documentKey?.trim() || "";
       if (!value) continue;
-      label = translateOutputName(value, item.output.name || value).trim();
+      label = translateOutputName(value, item.output.name || value, language).trim();
     } else if (isOutcomeEvidenceDocument(item.document)) {
       value = "OFFICIAL_EVIDENCE";
-      label = translate("documentPage.tenderEvidence");
+      label = translate("documentPage.tenderEvidence", {}, language);
     } else if (item.document.milestoneId) {
       value = "OFFICIAL_MILESTONE";
-      label = translate("documentPage.milestoneDoc");
+      label = translate("documentPage.milestoneDoc", {}, language);
     } else {
       value = item.document.category;
-      label = formatDocumentCategory(item.document.category);
+      label = formatDocumentCategory(item.document.category, language);
     }
 
     const normalizedLabel = label.trim().toLocaleLowerCase();
@@ -243,18 +243,18 @@ export function buildRepositoryCategoryOptions(items: readonly RepositoryItem[])
     seenValues.add(value);
     seenLabels.add(normalizedLabel);
 
-    if (isOtherCategoryOption(value, label)) {
+    if (isOtherCategoryOption(value, label, language)) {
       otherOption = { value, label };
     } else {
       regularOptions.push({ value, label });
     }
   }
 
-  const locale = getIntlLocale();
+  const locale = getIntlLocale(language);
   regularOptions.sort((left, right) => left.label.localeCompare(right.label, locale));
 
   return [
-    { value: "ALL", label: translate("documentPage.allOutputDocuments") },
+    { value: "ALL", label: translate("documentPage.allOutputDocuments", {}, language) },
     ...regularOptions,
     ...(otherOption ? [otherOption] : []),
   ];

@@ -1,5 +1,5 @@
 "use client";
-import {useMemo,useRef,useState} from 'react';
+import {useRef,useState} from 'react';
 import {useAuth} from '@/components/auth/auth-provider';
 import {useLanguage} from '@/components/i18n/language-provider';
 import {useScopeChanges,useScopeChangeMutation,ScopeChange} from '@/hooks/use-scope-changes';

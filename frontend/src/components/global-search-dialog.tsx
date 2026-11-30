@@ -4,7 +4,7 @@ import { translate as translateI18n, translateOutputStatus } from "@/i18n";
 import { useLanguage } from "@/components/i18n/language-provider";
 
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { FileText, FolderKanban, Milestone, Search, X } from "lucide-react";
+import { FileText, FolderKanban, Milestone } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { useGlobalSearch } from "@/hooks/use-global-search";

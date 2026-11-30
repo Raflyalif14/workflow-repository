@@ -1,7 +1,7 @@
 "use client";
 
 
-import { translate as translateI18n, getIntlLocale } from "@/i18n";
+import { translate as translateI18n } from "@/i18n";
 import { formatDateTime } from "@/lib/project-detail-format";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { History } from "lucide-react";

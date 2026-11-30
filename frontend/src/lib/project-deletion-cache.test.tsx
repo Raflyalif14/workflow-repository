@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import React, { createElement } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useDeleteProject } from '../hooks/use-projects';

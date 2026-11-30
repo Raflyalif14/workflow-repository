@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   CircleAlert,
   Clock3,
-  LoaderCircle,
   RadioTower,
   RefreshCw,
   Send,

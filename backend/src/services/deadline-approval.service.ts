@@ -5,7 +5,6 @@ import {
   notifyDeadlineChangeApproved,
   notifyDeadlineChangeRejected,
 } from './deadline-notification.service';
-import { DeadlineError } from '../utils/deadline-error.util';
 
 type Actor = { userId: string; role: string; fullName: string };
 type ReviewDecision = 'APPROVED' | 'REJECTED';

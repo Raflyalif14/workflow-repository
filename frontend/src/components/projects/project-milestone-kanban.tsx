@@ -7,12 +7,10 @@ import {
   FileCheck2,
   CheckCircle2,
   Calendar,
-  User,
   FileText,
   ArrowRight,
   AlertCircle,
   Loader2,
-  Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Badge } from "@/components/ui/badge";

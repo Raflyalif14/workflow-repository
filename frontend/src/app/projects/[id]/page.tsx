@@ -19,7 +19,7 @@ import { ProjectPhasesPanel } from "@/components/projects/project-phases-panel";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { translate as translateI18n, translateOutputName, translateStoredError, translateStoredMessage } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { AlertCircle, AlertTriangle, ArrowLeft, Calendar, CheckCircle2, Clock3, FolderOpen, History, LayoutGrid, Layers, List, PauseCircle, Trophy, XCircle } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { AssignmentHistoryCard } from "@/components/projects/assignment-history-card";
@@ -73,7 +73,6 @@ import { triggerWonConfetti } from "@/lib/confetti";
 export default function ProjectDetailPage() {
   useLanguage();
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
   const { user } = useAuth();
   const { data: project, isLoading: projectLoading, isError, refetch: refetchProject } = useProject(id, { includeActivity: false });
   const { data: milestoneData, isLoading: milestonesLoading, isError: milestonesError, refetch: refetchMilestones } = useProjectMilestones(id);

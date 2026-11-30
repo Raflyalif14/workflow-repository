@@ -146,7 +146,7 @@ export function MeetingApprovalQueue({history=false}:{history?:boolean}={}){
 
 export function ProjectMeetings({project}:{project:Pick<Project,'id'|'sales_id'|'pic'|'status'|'is_postponed'>}){
 
- const {user}=useAuth(),{t,formatDate}=useLanguage(),mutation=useMeetingMutation();
+ const {user}=useAuth(),{t}=useLanguage(),mutation=useMeetingMutation();
 
  const [open,setOpen]=useState(false),[title,setTitle]=useState(''),[agenda,setAgenda]=useState(''),[location,setLocation]=useState(''),[startsAt,setStarts]=useState(''),[endsAt,setEnds]=useState('');
 

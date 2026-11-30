@@ -4,13 +4,6 @@ import { supabaseAdmin } from '../config/supabase';
 import { telegramWebhookUpdateSchema } from '../validators/telegram-webhook.validator';
 import { hashTelegramLinkToken } from './telegram-link.service';
 
-type TelegramLinkTokenRow = {
-  id: string;
-  user_id: string;
-  expires_at: string;
-  consumed_at: string | null;
-};
-
 let hasWarnedAboutMissingSecret = false;
 
 const startCommandPattern = /^\/start\s+([A-Za-z0-9_-]{32,128})\s*$/;

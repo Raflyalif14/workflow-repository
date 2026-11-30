@@ -58,8 +58,13 @@ export function buildInitialMilestoneRows(
     ? stages.filter((stage) => stage.default_role === 'SALES'
       || (stage.default_role === 'SA' && Boolean(stage.stage_key && selectedStageKeys.has(stage.stage_key))))
     : stages;
+  const orderedStages = [...includedStages].sort((left, right) => {
+    const leftSales = left.default_role === 'SALES' || left.stage_key === 'TENDER_PROCESS' ? 1 : 0;
+    const rightSales = right.default_role === 'SALES' || right.stage_key === 'TENDER_PROCESS' ? 1 : 0;
+    return leftSales - rightSales;
+  });
 
-  return includedStages.map((stage, index) => {
+  return orderedStages.map((stage, index) => {
     const status = initializationMode === 'OPERATIONAL_V2'
       ? INITIAL_MILESTONE_STATUS
       : index === 0

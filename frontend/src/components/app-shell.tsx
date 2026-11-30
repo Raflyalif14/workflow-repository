@@ -15,7 +15,6 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
-  LogOut,
   Search,
   Menu,
   X,
@@ -33,7 +32,6 @@ import { PERSONAL_SETTINGS_ALLOWED_ROLES, canShowNavigationItem } from "@/lib/se
 import type { TranslationKey } from "@/i18n";
 import { GlobalSearchDialog } from "@/components/global-search-dialog";
 import { NavigationLinkFeedback } from "@/components/navigation-feedback";
-import { formatActorRoleLabel } from "@/lib/workflow-ux-helpers";
 import { UserAccountMenu } from "@/components/auth/user-account-menu";
 import { countAssignedMilestonesNeedingAction } from "@/lib/assigned-milestone-ux";
 
@@ -302,7 +300,7 @@ export function Sidebar() {
 // ─── Top Bar (Header) Component ───
 export function TopBar() {
   const { setMobileOpen, mobileOpen } = useSidebar();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const { t } = useLanguage();
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const globalSearchRef = useRef<HTMLDivElement>(null);
@@ -326,16 +324,6 @@ export function TopBar() {
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [globalSearchOpen]);
-
-  const getInitials = (name?: string) => {
-    if (!name) return "U";
-    return name
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .substring(0, 2)
-      .toUpperCase();
-  };
 
   return (
     <header className="sticky top-0 z-30 h-16 border-b border-border bg-card/95 backdrop-blur-md">

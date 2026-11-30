@@ -1,30 +1,13 @@
 "use client";
 
-import Link from "next/link";
-import { ArrowRight, Download, Eye, FileText, FileUp, Loader2, MessageSquare } from "lucide-react";
+import { Download, Eye, FileText, FileUp, Loader2, MessageSquare } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { translate as translateI18n, getIntlLocale, translateOutputStatus, translateOutputName } from "@/i18n";
 import { formatDocumentCategory } from "@/lib/document-surface-ux";
 import { isOutcomeEvidenceDocument } from "@/lib/document-repository";
 import type { OutputRepositoryItem } from "@/hooks/use-output-documents";
-import type { DocumentItem, DocumentStatus } from "@/types/document";
-
-function getStatusBadge(status: DocumentStatus) {
-  switch (status) {
-    case "APPROVED":
-      return <Badge variant="success">{translateI18n("approvalStatus.APPROVED")}</Badge>;
-    case "SUBMITTED":
-    case "UNDER_REVIEW":
-      return <Badge variant="warning">{translateI18n("documentStatus.SUBMITTED")}</Badge>;
-    case "REJECTED":
-      return <Badge variant="destructive">{translateI18n("approvalStatus.REJECTED")}</Badge>;
-    case "SUPERSEDED":
-      return <Badge variant="outline">{translateI18n("documentStatus.SUPERSEDED")}</Badge>;
-    default:
-      return <Badge variant="outline">{translateI18n("documentStatus.DRAFT")}</Badge>;
-  }
-}
+import type { DocumentItem } from "@/types/document";
 
 export function getFileIconColor(fileName: string): string {
   const ext = fileName.split(".").pop()?.toLowerCase() || "";

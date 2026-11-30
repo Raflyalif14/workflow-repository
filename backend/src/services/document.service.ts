@@ -86,7 +86,7 @@ type UserRow = {
 
 export type DocumentVersionLifecycleState = Pick<DocumentVersionRow, 'id' | 'version_number' | 'status' | 'is_latest'>;
 export type DocumentApprovalLifecycleState = Pick<DocumentApprovalRow, 'id' | 'document_version_id' | 'status'>;
-type VersionState = DocumentVersionLifecycleState;
+
 
 export type DocumentVersionUploadOrigin =
   | 'SALES_MILESTONE'

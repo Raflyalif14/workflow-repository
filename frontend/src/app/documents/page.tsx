@@ -98,7 +98,7 @@ function DocumentsContent() {
     : user?.role === "SALES" ? "documentPage.myProjects" : "documentPage.assignedProjects";
   const outputDownload = useOutputRepositoryDownload();
   const allItems = useMemo(() => buildRepositoryItems(documents, outputs), [documents, outputs]);
-  const categoryOptions = useMemo(() => buildRepositoryCategoryOptions(allItems), [allItems, locale]);
+  const categoryOptions = useMemo(() => buildRepositoryCategoryOptions(allItems, locale), [allItems, locale]);
   const activeCategory = categoryOptions.some((opt) => opt.value === categoryFilter) ? categoryFilter : "ALL";
   const selectedReadableDocument = !documentsError ? documents.find(document => document.id === selectedDocForDetail?.id) ?? null : null;
   useEffect(() => {
@@ -144,8 +144,8 @@ function DocumentsContent() {
         ? (item.document.project?.id || item.document.projectId || "standalone")
         : (item.output.projectId || "standalone");
       const projectName = isOfficial
-        ? (item.document.project?.name || translateI18n("documentPage.standaloneProject"))
-        : (item.output.projectName || translateI18n("documentPage.standaloneProject"));
+        ? (item.document.project?.name || translateI18n("documentPage.standaloneProject", {}, locale))
+        : (item.output.projectName || translateI18n("documentPage.standaloneProject", {}, locale));
       const customer = isOfficial
         ? (item.document.project?.clientName || "")
         : (item.output.customer || "");

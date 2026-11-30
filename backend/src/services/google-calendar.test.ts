@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { supabaseAdmin as db } from '../config/supabase';
-import { calendarConfig,calendarScope,encryptToken,decryptToken,meetingEvent,completeGoogleConnection,beginGoogleConnection,connectionStatus,disconnectGoogle,GoogleCalendarError } from './google-calendar.service';
-import { synchronizeGoogleConnection } from './google-calendar.worker';
+import { calendarConfig,calendarScope,encryptToken,decryptToken,meetingEvent,completeGoogleConnection,beginGoogleConnection,connectionStatus,disconnectGoogle } from './google-calendar.service';
+import { GoogleCalendarWorker, synchronizeGoogleConnection } from './google-calendar.worker';
 
 async function main(){
  const saved={fetch:globalThis.fetch,from:db.from,rpc:db.rpc,env:{...process.env}};
@@ -96,6 +96,58 @@ async function main(){
   const reconnected=await beginGoogleConnection(user);
   assert(reconnected.url.includes('accounts.google.com'),'User can immediately reconnect after disconnect');
   globalThis.fetch=okFetch;
+
+  // GoogleCalendarWorker.triggerNow resets cooldown, prevents concurrent ticks, coalesces in-flight updates, and fails safely.
+  let claimCalls=0,activeSyncs=0,maxConcurrent=0,releaseSlowClaim!:()=>void;
+  const originalRpc=db.rpc,originalFrom=db.from,originalErr=console.error;
+  connectionExists=true;connection.status='CONNECTED';connection.next_attempt_at='2099-01-01T00:00:00Z';
+  let slowMode=false;
+  (db as any).rpc=(name:string,args:any)=>{
+   if(name==='claim_google_calendar_connection'){
+    claimCalls+=1;
+    const due=Date.parse(connection.next_attempt_at)<=Date.now();
+    if(claimCalls===1&&slowMode){
+     return new Promise(resolve=>{releaseSlowClaim=()=>{resolve({data:[{...connection,lease_id:'lease'}],error:null});};});
+    }
+    if(due&&claimCalls%2===1){return Promise.resolve({data:[{...connection,lease_id:'lease'}],error:null});}
+    return Promise.resolve({data:[],error:null});
+   }
+   return originalRpc(name,args);
+  };
+  const origSyncFetch=globalThis.fetch;
+  globalThis.fetch=(async(url:any,options:any={})=>{
+   if(String(url).includes('/events')){
+    activeSyncs+=1;maxConcurrent=Math.max(maxConcurrent,activeSyncs);
+    try{return await origSyncFetch(url,options);}finally{activeSyncs-=1;}
+   }
+   return origSyncFetch(url,options);
+  }) as typeof fetch;
+
+  // Immediate trigger resets future next_attempt_at and pushes changed/newly approved meetings right away.
+  desired=[{...meeting,id:'meeting-instant',title:'Instant Meeting'}];calls.length=0;claimCalls=0;
+  await GoogleCalendarWorker.triggerNow(user);
+  assert(Date.parse(connection.next_attempt_at)<=Date.now()+65000);
+  assert(claimCalls>=1,'triggerNow invokes worker claim immediately');
+  assert(calls.some(c=>c.method==='POST'&&c.url.includes('/events')&&c.body?.summary?.includes('Instant Meeting')),'triggerNow syncs newly approved meeting immediately');
+
+  // Coalesced rerun when triggered while tick() is already in-flight.
+  desired=[{...meeting,id:'meeting-inflight',title:'Inflight Meeting'}];
+  slowMode=true;claimCalls=0;
+  const inflightTick=GoogleCalendarWorker.tick();
+  await new Promise(resolve=>setImmediate(resolve));
+  await GoogleCalendarWorker.triggerNow(user);
+  assert.equal(claimCalls,1,'In-flight guard must prevent concurrent claim executions');
+  releaseSlowClaim();
+  await inflightTick;
+  assert(claimCalls>=2,'Pending trigger must run once active tick completes');
+  assert.equal(maxConcurrent,1,'Worker must never execute concurrent calendar syncs');
+  assert(calls.some(c=>c.method==='POST'&&c.url.includes('/events')&&c.body?.summary?.includes('Inflight Meeting')),'Follow-up tick syncs meeting approved while worker was busy');
+
+  // Safe error isolation when storage fails during triggerNow.
+  console.error=()=>{};
+  (db as any).from=()=>{throw Error('db offline');};
+  await GoogleCalendarWorker.triggerNow(user);
+  (db as any).from=originalFrom;(db as any).rpc=originalRpc;globalThis.fetch=origSyncFetch;console.error=originalErr;
 
   console.log('PASS OAuth actor/state/replay, encrypted credentials, meeting sync, reschedule, cancellation, retry identity and disconnect');
  }finally{globalThis.fetch=saved.fetch;db.from=saved.from;db.rpc=saved.rpc;for(const key of Object.keys(process.env))if(!(key in saved.env))delete process.env[key];Object.assign(process.env,saved.env);}

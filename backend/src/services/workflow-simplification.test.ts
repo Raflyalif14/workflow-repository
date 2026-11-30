@@ -33,7 +33,6 @@ const assertThrows = (name: string, action: () => unknown) => {
 const sales = { userId: 'sales-1', role: 'SALES', fullName: 'Sales Test' };
 const headSa = { userId: 'headsa-1', role: 'HEAD_SA', fullName: 'Head SA Test' };
 const sa = { userId: 'sa-1', role: 'SA', fullName: 'SA Test' };
-const activeProject = { status: 'ACTIVE', is_postponed: false };
 
 const stages = [
   { id: 'stage-1', name: 'Create Project', description: null, step_order: 1 },

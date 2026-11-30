@@ -176,9 +176,10 @@ export function OutputScopeDialog({
     onOpenChange(false);
   });
 
+  const { resetDraft } = scope;
   useEffect(() => {
-    if (!open) scope.resetDraft();
-  }, [open, scope.resetDraft]);
+    if (!open) resetDraft();
+  }, [open, resetDraft]);
 
   return (
     <>

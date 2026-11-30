@@ -14,7 +14,7 @@ const near=(score:number)=>[score,Math.sqrt(1-score*score),...Array(126).fill(0)
 assert.throws(()=>identifyFaceAccount([{userId:'a',embedding:near(.62)},{userId:'b',embedding:near(.59)}],[vector(0),vector(0),vector(0)]),/FACE_NO_MATCH/,'Close competing accounts must not be selected arbitrarily');
 assert.equal(identifyFaceAccount([a,{...a},b],[vector(0),vector(0),vector(0)]).userId,'a','Multiple registrations of the same account are not ambiguous');
 async function main(){
- const original=runner.runFaceLoginJob; let mutate=(value:any)=>{};
+ const original=runner.runFaceLoginJob; let mutate=(_value:any)=>{};
  const frames=[Buffer.from('a'),Buffer.from('b'),Buffer.from('c')];
  try{
   (runner as any).runFaceLoginJob=async(payload:Buffer)=>{

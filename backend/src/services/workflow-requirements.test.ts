@@ -11,6 +11,12 @@ import { buildDashboardOverviewFromRows } from './dashboard.service';
 assert.deepEqual(getMandatoryDocumentKeys('ON_SUBMISSION_TENDER'),['proposal_teknis']);
 const schedule=[{id:'later',start_date:'2026-11-04',duration_working_days:1},{id:'long',start_date:'2026-11-01',duration_working_days:5},{id:'short',start_date:'2026-11-01',duration_working_days:2},{id:'none'}];
 assert.deepEqual(schedule.sort(compareMilestoneSchedule).map(m=>m.id),['short','long','later','none']);
+const roleSchedule = [
+  { id: 'tender', step_order: 3, start_date: '2026-11-26', duration_working_days: 7, workflow_stage: { default_role: 'SALES', stage_key: 'TENDER_PROCESS' } },
+  { id: 'sa-2', step_order: 2, start_date: '2026-11-27', duration_working_days: 7, workflow_stage: { default_role: 'SA', stage_key: 'DELIVERABLES' } },
+  { id: 'sa-1', step_order: 1, start_date: '2026-11-26', duration_working_days: 7, workflow_stage: { default_role: 'SA', stage_key: 'TECHNICAL_PROPOSAL_BOQ' } },
+];
+assert.deepEqual(roleSchedule.sort(compareMilestoneSchedule).map(m => m.id), ['sa-1', 'sa-2', 'tender'], 'SALES TENDER_PROCESS must always trail SA milestones regardless of start_date');
 const validId='90000000-0000-4000-8000-000000000001';
 assert(!projectOutcomeSchema.safeParse({outcome:'WON',final_contract_value:10}).success);
 const evidenceDocumentId = '90000000-0000-4000-8000-000000000001';

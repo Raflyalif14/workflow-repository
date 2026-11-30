@@ -5,7 +5,7 @@ import {
   resolveWorkflowInitializationMode,
 } from './milestone.service';
 
-const saPic = { userId: 'sa-1', role: 'SA', fullName: 'Solution Architect Test' };
+
 const createdAt = '2026-08-31T03:00:00.000Z';
 
 const assert = (condition: boolean, message: string) => {
@@ -108,3 +108,17 @@ assert(
   'Test 5b: persisted legacy project model resolution must not require scenario is_active=true'
 );
 console.log('Test 5b - Existing project model resolution remains valid when its LEGACY scenario is inactive');
+
+const unorderedInitialStages = [
+  { id: 'sales-tender', name: 'Tender Process', description: null, step_order: 2, stage_key: 'TENDER_PROCESS', default_role: 'SALES' },
+  { id: 'sa-deliverables', name: 'Deliverables', description: null, step_order: 4, stage_key: 'DELIVERABLES', default_role: 'SA' },
+  { id: 'sa-proposal', name: 'Proposal Teknis', description: null, step_order: 5, stage_key: 'TECHNICAL_PROPOSAL_BOQ', default_role: 'SA' },
+];
+const initializedRows = buildInitialMilestoneRows(
+  'project-sales-last',
+  unorderedInitialStages,
+  createdAt,
+  { workflow_model: 'OPERATIONAL_V2', workflow_version: 2 }
+);
+assert(initializedRows.at(-1)?.workflow_stage_id === 'sales-tender' && initializedRows.at(-1)?.step_order === 3, 'Test 6 - buildInitialMilestoneRows places SALES Tender Process at the final step_order');
+console.log('Test 6 - Initial milestone rows always keep SALES Tender Process last');

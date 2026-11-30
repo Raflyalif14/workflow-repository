@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { authenticateUser,AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { sendError,sendSuccess } from '../utils/response.util';
 import { beginGoogleConnection,completeGoogleConnection,connectionStatus,disconnectGoogle,GoogleCalendarError } from '../services/google-calendar.service';
+import { GoogleCalendarWorker } from '../services/google-calendar.worker';
 
 const router=Router();
 router.use(authenticateUser);
@@ -15,7 +16,12 @@ const actions={
   status:(id:string)=>connectionStatus(id),
   connect:(id:string)=>beginGoogleConnection(id),
   disconnect:(id:string)=>disconnectGoogle(id),
-  complete:(id:string,body:unknown)=>{const input=z.object({code:z.string().min(1).max(4096),state:z.string().min(32).max(256)}).strict().parse(body);return completeGoogleConnection(id,input.code,input.state);},
+  complete:async(id:string,body:unknown)=>{
+    const input=z.object({code:z.string().min(1).max(4096),state:z.string().min(32).max(256)}).strict().parse(body);
+    const result=await completeGoogleConnection(id,input.code,input.state);
+    void GoogleCalendarWorker.triggerNow(id);
+    return result;
+  },
 };
 for(const [name,action] of Object.entries(actions)){
   router[name==='status'?'get':'post']('/'+name,async(req:AuthenticatedRequest,res)=>{

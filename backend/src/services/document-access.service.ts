@@ -39,7 +39,7 @@ export class DocumentAccessService {
     return { ...row, project_access: row.project_access === true, can_manage: row.can_manage === true };
   }
 
-  static async save(actor: AccessActor, source: RepositorySource, id: string, input: {
+  static async save(_actor: AccessActor, _source: RepositorySource, _id: string, _input: {
     mode: 'RESTRICTED' | 'SHARED_INTERNAL'; grants: string[]; expected_revision: number; request_id: string;
   }) {
     throw new DocumentAccessError('Per-document sharing is retired. Use project sharing.', 410);

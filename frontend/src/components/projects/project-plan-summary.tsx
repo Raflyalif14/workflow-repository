@@ -145,7 +145,7 @@ export function DraftProgressionTracker({
 }
 
 export function ProjectPlanCard({
-  project,
+  project: _project,
   approval,
   canSubmit,
   canReview,

@@ -56,15 +56,18 @@ export function PlanReviewDialog({
     workflowVersion
   );
   const { data: pics = [], isLoading: picsLoading, isError: picsError } = useSolutionArchitects(open && requiresPic);
+  const snapshotRef = useRef({ picRevision, currentPicName });
+  snapshotRef.current = { picRevision, currentPicName };
 
   useEffect(() => {
     if (!open) return;
+    const { picRevision: latestPicRevision, currentPicName: latestPicName } = snapshotRef.current;
     intent.current = null;
     setReviewedApprovalId(targetApprovalId);
-    if (picRevision !== undefined) {
-      setReviewedRevision(picRevision);
+    if (latestPicRevision !== undefined) {
+      setReviewedRevision(latestPicRevision);
     }
-    setReviewedPicName(currentPicName || translateI18n('ui.unassigned'));
+    setReviewedPicName(latestPicName || translateI18n('ui.unassigned'));
     setNote("");
     setPicId(currentPicId || "");
     setError("");
@@ -182,7 +185,7 @@ export function PlanReviewDialog({
                 disabled={isPending || !!currentPicId}
               >
                 <option value="">{translateI18n("copy.selectSa")}</option>
-                {currentPicId&&!pics.some(pic=>pic.id===currentPicId)&&<option value={currentPicId}>{currentPicName||currentPicId}</option>}
+                {currentPicId && !pics.some(pic => pic.id === currentPicId) && <option value={currentPicId}>{currentPicName || currentPicId}</option>}
                 {pics.map((pic) => (
                   <option key={pic.id} value={pic.id}>
                     {pic.full_name} ({translateRole(pic.role)}) - {pic.email}

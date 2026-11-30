@@ -39,7 +39,7 @@ export function createFacePadRouter(auth: RequestHandler = authenticateUser) {
   const limiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false,
     keyGenerator: (req: AuthenticatedRequest) => req.user!.userId,
     handler: (_req, res) => { sendError(res, 'Wait before another PAD attempt.', { code: 'PAD_RATE_LIMIT' }, 429); } });
-  router.post(['/inspect', '/diagnose', '/candidate'], (req, res, next) => {
+  router.post(['/inspect', '/diagnose', '/candidate'], (_req, res, next) => {
     if (!enabled()) { sendError(res, 'PAD experiment disabled.', { code: 'PAD_DISABLED' }, 404); return; } next();
   }, limiter, (req: AuthenticatedRequest, res, next) => {
     const actor = req.user!.userId;

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { supabaseAdmin } from '../config/supabase';
 import { canAccessProject, getAccessibleProjectIds, ProjectAccessActor } from './project-access.service';
 import { notifyProjectMeetingAction, notifyMeetingMinutesSaved } from './project-meeting-notification.service';
+import { GoogleCalendarWorker } from './google-calendar.worker';
 
 export class MeetingError extends Error { constructor(message:string,readonly statusCode=400){super(message);} }
 const instant=z.string().datetime({offset:true});
@@ -75,6 +76,9 @@ export async function mutateMeeting(projectId:string,actor:ProjectAccessActor,in
    action,
    actorUserId:actor.userId,
   });
+  if(['APPROVE','APPROVE_RESCHEDULE','CANCEL'].includes(action)){
+   void GoogleCalendarWorker.triggerNow();
+  }
  }
  return {id:data.meeting.id,status:data.meeting.status,replayed:data.replayed===true};
 }

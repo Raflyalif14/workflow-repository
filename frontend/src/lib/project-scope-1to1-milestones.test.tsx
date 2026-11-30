@@ -6,7 +6,6 @@ import * as outputHooks from "../hooks/use-output-documents";
 import * as languageProvider from "../components/i18n/language-provider";
 import { ProjectScopeChanges } from "../components/projects/project-scope-changes";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { setActiveLanguage, translate } from "../i18n";
 import type { Project } from "@/types/project";
 

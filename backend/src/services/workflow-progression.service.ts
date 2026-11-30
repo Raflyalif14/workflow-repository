@@ -3,7 +3,7 @@ import { supabaseAdmin } from '../config/supabase';
 import { NotificationService } from './notification.service';
 import { notifySalesMilestoneStarted } from './milestone-notification.service';
 import { runNotificationBestEffort } from './notification-dispatch.service';
-import { getProjectMandatoryDocumentKeys, resolveScenarioKey } from '../constants/scenarios';
+import { getProjectMandatoryDocumentKeys } from '../constants/scenarios';
 import { projectOutcomeSchema, ProjectOutcomeInput } from '../validators/project-management.validator';
 import { compareMilestoneSchedule } from '../utils/milestone-order';
 

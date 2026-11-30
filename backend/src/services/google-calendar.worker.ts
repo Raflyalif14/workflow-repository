@@ -92,9 +92,11 @@ export async function synchronizeGoogleConnection(c:Connection) {
 export class GoogleCalendarWorker {
   private static timer:ReturnType<typeof setInterval>|null=null;
   private static running=false;
+  private static pendingTrigger=false;
   static async tick(){
     if(this.running||!calendarConfig().ready)return;
     this.running=true;
+    let shouldRerun=false;
     try{
       // Leases serialize each account across processes; per-account work is time bounded.
       for(let i=0;i<10;i++){
@@ -103,8 +105,27 @@ export class GoogleCalendarWorker {
         await synchronizeGoogleConnection(claimed.data[0]);
       }
     }catch{console.warn('Google Calendar sync is temporarily unavailable.');}
-    finally{this.running=false;}
+    finally{
+      this.running=false;
+      if(this.pendingTrigger){this.pendingTrigger=false;shouldRerun=true;}
+    }
+    if(shouldRerun)await this.tick();
+  }
+  static async triggerNow(userId?:string):Promise<void>{
+    if(!calendarConfig().ready)return;
+    try{
+      let query=db.from('google_calendar_connections').update({next_attempt_at:new Date().toISOString()}).eq('status','CONNECTED');
+      if(userId)query=query.eq('user_id',userId);
+      const {error}=await query;
+      if(error)console.error('[GoogleCalendarWorker] Failed to schedule immediate Google Calendar sync.');
+    }catch(error){
+      console.error('[GoogleCalendarWorker] Failed to schedule immediate Google Calendar sync:',error);
+      return;
+    }
+    if(this.running){this.pendingTrigger=true;return;}
+    try{await this.tick();}
+    catch(error){console.error('[GoogleCalendarWorker] Immediate Google Calendar sync failed:',error);}
   }
   static start(){if(this.timer||!calendarConfig().ready)return;this.timer=setInterval(()=>void this.tick(),15000);this.timer.unref();void this.tick();}
-  static stop(){if(this.timer)clearInterval(this.timer);this.timer=null;}
+  static stop(){if(this.timer)clearInterval(this.timer);this.timer=null;this.pendingTrigger=false;}
 }

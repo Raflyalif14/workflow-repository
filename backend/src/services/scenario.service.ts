@@ -19,19 +19,19 @@ export class ScenarioService {
     return { ...mapScenario(data), stages: (data.workflow_stages || []).sort((a: any, b: any) => a.step_order - b.step_order).map(mapStage) };
   }
 
-  static async create(input: CreateScenarioInput, userId?: string) {
+  static async create(input: CreateScenarioInput, _userId?: string) {
     const { data, error } = await supabaseAdmin.from('scenarios').insert({ name: input.name, description: input.description || null }).select().single();
     if (error) throw new Error(error.code === '23505' ? 'Scenario name already exists' : error.message);
     return mapScenario(data);
   }
 
-  static async update(id: string, input: UpdateScenarioInput, userId?: string) {
+  static async update(id: string, input: UpdateScenarioInput, _userId?: string) {
     const { data, error } = await supabaseAdmin.from('scenarios').update({ ...input }).eq('id', id).select().single();
     if (error || !data) throw new Error(error?.code === '23505' ? 'Scenario name already exists' : 'Scenario not found');
     return mapScenario(data);
   }
 
-  static async updateStatus(id: string, is_active: boolean, userId?: string) {
+  static async updateStatus(id: string, is_active: boolean, _userId?: string) {
     const { data, error } = await supabaseAdmin.from('scenarios').update({ is_active }).eq('id', id).select().single();
     if (error || !data) throw new Error('Scenario not found');
     return mapScenario(data);
@@ -42,7 +42,7 @@ export class ScenarioService {
     return { scenario: { id: scenario.id, name: scenario.name }, stages: scenario.stages };
   }
 
-  static async createStage(scenarioId: string, input: CreateStageInput, userId?: string) {
+  static async createStage(scenarioId: string, input: CreateStageInput, _userId?: string) {
     const { data: scenario } = await supabaseAdmin.from('scenarios').select('id').eq('id', scenarioId).single();
     if (!scenario) throw new Error('Scenario not found');
     let stepOrder = input.step_order;
@@ -55,7 +55,7 @@ export class ScenarioService {
     return mapStage(data);
   }
 
-  static async updateStage(id: string, input: UpdateStageInput, userId?: string) {
+  static async updateStage(id: string, input: UpdateStageInput, _userId?: string) {
     const { data, error } = await supabaseAdmin.from('workflow_stages').update(input).eq('id', id).select().single();
     if (error || !data) throw new Error('Workflow stage not found');
     return mapStage(data);
@@ -65,7 +65,7 @@ export class ScenarioService {
     return this.updateStage(id, { is_active: false }, userId);
   }
 
-  static async reorder(scenarioId: string, stages: { id: string; step_order: number }[], userId?: string) {
+  static async reorder(scenarioId: string, stages: { id: string; step_order: number }[], _userId?: string) {
     const orders = stages.map((stage) => stage.step_order);
     if (new Set(orders).size !== orders.length) throw new Error('Duplicate step_order values are not allowed');
     const { data: existing, error } = await supabaseAdmin.from('workflow_stages').select('id').eq('scenario_id', scenarioId);

@@ -61,7 +61,6 @@ const makeState = (): SearchState => {
 };
 
 class QueryMock {
-  private selection = '';
   private filters: Array<[string, unknown]> = [];
   private inFilters: Array<[string, unknown[]]> = [];
   private orCondition = '';
@@ -72,7 +71,7 @@ class QueryMock {
   private notNullColumns: string[] = [];
 
   constructor(private readonly state: SearchState, private readonly table: string) {}
-  select(value: string) { this.selection = value; return this; }
+  select(_value: string) { return this; }
   eq(key: string, value: unknown) { this.filters.push([key, value]); return this; }
   in(key: string, value: unknown[]) { this.inFilters.push([key, value]); return this; }
   or(value: string) { this.orCondition = value; return this; }

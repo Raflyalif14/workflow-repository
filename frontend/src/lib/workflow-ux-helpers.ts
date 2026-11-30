@@ -1,6 +1,4 @@
 import {
-  DeadlineApprovalStatus,
-  MilestoneDeadlineApproval,
   MilestoneStatus,
   Project,
   ProjectMilestonePhase4,

@@ -1,5 +1,5 @@
 "use client";
-import { FileCheck, Loader2, Lock } from "lucide-react";
+import { FileCheck, Lock } from "lucide-react";
 import { translate as translateI18n, translateOutputName } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {supabaseAdmin} from '../config/supabase';
 import {getMeeting,saveMeetingMinutes,meetingMinutesSchema,calendarEvents,listMeetings,meetingCreateSchema,meetingReviewSchema,mutateMeeting} from './project-meeting.service';
+import {GoogleCalendarWorker} from './google-calendar.worker';
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const sales={userId:id(1),role:'SALES'},sa={userId:id(2),role:'SA'},head={userId:id(3),role:'HEAD_SA'};
 const p={id:id(4),name:'Own project',sales_id:sales.userId,pic_id:sa.userId,status:'ACTIVE',is_postponed:null,active_phase_id:id(5)};
@@ -8,9 +9,10 @@ const foreign={...p,id:id(6),pic_id:id(7),sales_id:id(8),name:'Other project'};
 const m={id:id(10),project_id:p.id,project:p,title:'Own meeting',agenda:'Agenda',location:'Room',status:'APPROVED',starts_at:'2030-11-10T03:00:00Z',ends_at:'2030-11-10T04:00:00Z',revision:1};
 const milestone={id:id(20),name:'SA work',project_id:p.id,phase_id:p.active_phase_id,pic_id:sa.userId,project:p,stage:{default_role:'SA'},status:'IN_PROGRESS',start_date:'2030-11-09',due_date:'2030-11-11'};
 const tables:Record<string,any[]>={projects:[p,foreign],project_meetings:[m,{...m,id:id(11),status:'PENDING'},{...m,id:id(12),project_id:foreign.id,project:foreign}],project_milestones:[milestone,{...milestone,id:id(21),stage:{default_role:'SALES'}},{...milestone,id:id(22),status:'COMPLETED'},{...milestone,id:id(23),phase_id:id(99)}],project_output_documents:[]};
-const original={from:supabaseAdmin.from,rpc:supabaseAdmin.rpc};let captured:any;
+const original={from:supabaseAdmin.from,rpc:supabaseAdmin.rpc,triggerNow:GoogleCalendarWorker.triggerNow};let captured:any;let calendarTriggers=0;
 const value=(row:any,key:string)=>key.split('.').reduce((result:any,part)=>result?.[part],row);
 async function main(){try{
+ (GoogleCalendarWorker as any).triggerNow=async()=>{calendarTriggers+=1;};
  (supabaseAdmin as any).from=(table:string)=>{
   const filters:Array<(row:any)=>boolean>=[];let start=0,end=Infinity;
   const result=(single=false)=>{const all=tables[table].filter(row=>filters.every(filter=>filter(row)));return {data:single?all[0]||null:all.slice(start,end+1),count:all.length,error:null};};
@@ -35,9 +37,16 @@ async function main(){try{
  await assert.rejects(mutateMeeting(p.id,sa,input),/Forbidden/);
  await assert.rejects(mutateMeeting(p.id,sales,{requestId:id(41),action:'APPROVE',revision:1,note:''},m.id),/Forbidden/);
  await mutateMeeting(p.id,head,{requestId:id(41),action:'APPROVE',revision:1,note:''},m.id);assert.equal(captured.p_expected_revision,1);
+ assert.equal(calendarTriggers,1,'Approving a meeting immediately triggers Google Calendar sync');
  await mutateMeeting(p.id,sales,{...input,action:'RESCHEDULE',revision:2},m.id);assert.equal(captured.p_action,'RESCHEDULE');assert.equal(captured.p_payload.startsAt,input.startsAt);
+ assert.equal(calendarTriggers,1,'Pending reschedule proposal does not trigger Google sync until approved');
  await assert.rejects(mutateMeeting(p.id,sa,{...input,action:'RESCHEDULE',revision:2},m.id),/Forbidden/);
  await mutateMeeting(p.id,head,{requestId:id(42),action:'APPROVE_RESCHEDULE',revision:3},m.id);assert.equal(captured.p_action,'APPROVE_RESCHEDULE');
+ assert.equal(calendarTriggers,2,'Approving a reschedule immediately triggers Google Calendar sync');
+ await mutateMeeting(p.id,head,{requestId:id(43),action:'CANCEL',revision:4,note:''},m.id);
+ assert.equal(calendarTriggers,3,'Cancelling a meeting immediately triggers Google Calendar sync');
+ await mutateMeeting(p.id,head,{requestId:id(44),action:'REJECT',revision:4,note:'No'},m.id);
+ assert.equal(calendarTriggers,3,'Rejecting a meeting request does not trigger Google Calendar sync');
  assert(!meetingCreateSchema.safeParse({...input,endsAt:input.startsAt}).success);
  assert(meetingCreateSchema.safeParse({...input,endsAt:null}).success);
  const {endsAt:unusedEnd,...startOnly}=input; void unusedEnd;
@@ -60,5 +69,5 @@ async function main(){try{
  await assert.rejects(saveMeetingMinutes(p.id,m.id,{userId:id(90),role:'SUPER_ADMIN'},mom),/Forbidden/);
  assert(!meetingMinutesSchema.safeParse({...mom,notes:' '}).success);assert(!meetingMinutesSchema.safeParse({...mom,completed:false}).success);
  console.log('PASS Sales/SA scope, Head review, approved-only feed, phase/role/completion filtering, output dates, date validation and trusted actor/PIC');
-}finally{supabaseAdmin.from=original.from;supabaseAdmin.rpc=original.rpc;}}
+}finally{supabaseAdmin.from=original.from;supabaseAdmin.rpc=original.rpc;GoogleCalendarWorker.triggerNow=original.triggerNow;}}
 main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -79,7 +79,7 @@ type UserRow = {
     role: string;
 };
 
-function safeError(error: unknown, context: string): Error {
+function safeError(_error: unknown, context: string): Error {
     console.error(`[ApprovalOverviewService] source failed: ${context}`);
 
     return new Error('Failed to load approval overview.');

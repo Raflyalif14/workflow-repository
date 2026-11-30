@@ -22,7 +22,7 @@ import {
   CreateUserFormValues,
 } from "@/schemas/user.schema";
 import { useCreateUser, useUpdateUser } from "@/hooks/use-users";
-import { User, UserRole } from "@/types/user";
+import { User } from "@/types/user";
 
 interface UserFormDialogProps {
   open: boolean;

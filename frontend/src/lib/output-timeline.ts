@@ -1,4 +1,5 @@
 import { translateOutputName } from "@/i18n";
+import { isFinalSalesStage } from "@/lib/milestone-order";
 import { getTimelinePlanningMilestones } from "@/lib/workflow-ux-helpers";
 import type { ProjectMilestonePhase4 } from "@/types/project";
 
@@ -27,8 +28,15 @@ export const toDraftRows = (
   const planningMilestones = getTimelinePlanningMilestones(milestones, workflowModel, workflowVersion);
   if (!planningMilestones.length) return [];
 
-  // Filter selected or required output documents
-  const selectedDocs = outputDocs.filter((doc) => (doc.isSelected || doc.isRequired) && planningMilestones.some(m => m.id === doc.milestoneId));
+  // Filter selected or required output documents and align them with canonical milestone step_order
+  const milestoneOrder = new Map(planningMilestones.map((m) => [m.id, m.step_order]));
+  const selectedDocs = outputDocs
+    .filter((doc) => (doc.isSelected || doc.isRequired) && planningMilestones.some(m => m.id === doc.milestoneId))
+    .slice()
+    .sort((left, right) =>
+      (milestoneOrder.get(left.milestoneId || "") ?? Number.MAX_SAFE_INTEGER)
+      - (milestoneOrder.get(right.milestoneId || "") ?? Number.MAX_SAFE_INTEGER)
+    );
 
   if (selectedDocs.length > 0) {
     const rows: TimelineDraftRow[] = [];
@@ -59,9 +67,10 @@ export const toDraftRows = (
     }
 
     // Milestones that do not represent SA output documents (e.g. SALES "Tender Process")
-    const otherMilestones = planningMilestones.filter(
-      (m) => m.workflow_stage?.default_role !== "SA"
-    );
+    const otherMilestones = planningMilestones
+      .filter((m) => m.workflow_stage?.default_role !== "SA")
+      .slice()
+      .sort((left, right) => (isFinalSalesStage(left) ? 1 : 0) - (isFinalSalesStage(right) ? 1 : 0) || left.step_order - right.step_order);
 
     for (const milestone of otherMilestones) {
       const startDate = milestone.start_date || "";
@@ -86,7 +95,11 @@ export const toDraftRows = (
   }
 
   // Fallback if output documents have not loaded or none exist
-  return planningMilestones.map((milestone, idx) => ({
+  const orderedFallback = planningMilestones
+    .slice()
+    .sort((left, right) => (isFinalSalesStage(left) ? 1 : 0) - (isFinalSalesStage(right) ? 1 : 0) || left.step_order - right.step_order);
+
+  return orderedFallback.map((milestone, idx) => ({
     rowId: `ms-${milestone.id}`,
     milestoneId: milestone.id,
     stepOrder: idx + 1,

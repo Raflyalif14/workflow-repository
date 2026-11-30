@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { apiClient, authorizedFetch, ApiError, SessionChangedError } from "./api-client";
+import { apiClient, ApiError, SessionChangedError } from "./api-client";
 import { AUTH_SESSION_KEY, clearStoredAuth, getAuthSession, onAuthSessionChanged, rotateAuthTokens, setAuthTokens } from "./auth";
 import { loadVerifiedProfile, profileBlocksProtectedUi } from "./auth-profile";
 import { DEFAULT_LANGUAGE, translate } from "../i18n";

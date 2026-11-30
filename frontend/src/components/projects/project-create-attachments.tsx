@@ -3,7 +3,6 @@ import { useRef, type ReactNode } from "react";
 import { AlertCircle, FileText, ImageIcon, Paperclip, X } from "lucide-react";
 import { translate as translateI18n, translateStoredError } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { appendDocumentFiles, appendProjectPhotoFiles, DOCUMENT_ACCEPT, getDocumentFileKey, MAX_DOCUMENT_FILES, MAX_PROJECT_PHOTOS, PROJECT_MOM_ACCEPT, PROJECT_PHOTO_ACCEPT, removeDocumentFile, selectSingleProjectMomFile } from "@/lib/document-file-selection";
 import { formatDocumentMimeType } from "@/lib/document-surface-ux";
 import { SectionHeading } from "./project-create-section-heading";

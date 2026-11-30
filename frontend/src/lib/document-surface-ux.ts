@@ -1,4 +1,4 @@
-import { getIntlLocale, translate, translateDocumentStatus, translateRole } from "@/i18n";
+import { getIntlLocale, translate, translateDocumentStatus, translateRole, type AppLanguage } from "@/i18n";
 import type { DocumentCategory } from "@/types/document";
 export type DocumentSurfaceSource = "OFFICIAL_DOCUMENT" | "PROJECT_INTAKE";
 
@@ -9,8 +9,8 @@ const categoryLabels = {
   DELIVERABLE: "documentCategory.deliverable", OTHER: "documentCategory.other",
 } as const;
 
-export function formatDocumentCategory(category: DocumentCategory): string {
-  return translate(categoryLabels[category]);
+export function formatDocumentCategory(category: DocumentCategory, language?: AppLanguage): string {
+  return translate(categoryLabels[category], {}, language);
 }
 
 const mimeLabels: Record<string, string> = {

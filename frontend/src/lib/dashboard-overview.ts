@@ -135,7 +135,7 @@ export const getSuperAdminItems = (summary: DashboardSummary, projectProgress: P
 export const getRoleSummary = ({
   role,
   projects,
-  approvals,
+  approvals: _approvals,
   milestones,
   summary,
   outputReviewCount,

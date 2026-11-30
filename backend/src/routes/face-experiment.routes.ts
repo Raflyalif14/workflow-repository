@@ -35,7 +35,7 @@ export function createFaceExperimentRouter(auth: RequestHandler = authenticateUs
   const limiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false,
     keyGenerator: (req: AuthenticatedRequest) => req.user!.userId,
     handler: (_req, res) => { sendError(res, 'Wait before trying another comparison.', { code: 'FACE_RATE_LIMIT' }, 429); } });
-  router.post('/compare', (req, res, next) => {
+  router.post('/compare', (_req, res, next) => {
     if (!experimentEnabled()) { sendError(res, 'The face experiment is disabled.', { code: 'FACE_DISABLED' }, 404); return; }
     next();
   }, limiter, (req: AuthenticatedRequest, res, next) => {

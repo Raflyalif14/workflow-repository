@@ -1,4 +1,4 @@
-import { Router, RequestHandler, Request, Response } from 'express';
+import { Router, RequestHandler, Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import multer from 'multer';
 import { authenticateUser, AuthenticatedRequest } from '../middlewares/auth.middleware';
