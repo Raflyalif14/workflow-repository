@@ -18,6 +18,33 @@ import type { TranslationKey } from '@/i18n';
 const knownErrors = ['FACE_DISABLED', 'FACE_ACCESS_DENIED', 'FACE_DEVICE_INVALID', 'FACE_DEVICE_MISSING', 'FACE_DEVICE_EXISTS', 'FACE_ALREADY_REGISTERED', 'FACE_STORE_UNAVAILABLE',
   'FACE_PASSWORD_INVALID', 'FACE_RATE_LIMIT', 'FACE_BUSY', 'FACE_CHALLENGE_EXPIRED', 'FACE_IMAGE_INVALID', 'FACE_INPUT_LIMIT', 'FACE_NONE', 'FACE_MULTIPLE',
   'FACE_POSITION_REQUIRED', 'FACE_LIVENESS_FAILED', 'FACE_MOTION_REQUIRED', 'FACE_NO_MATCH', 'FACE_AUTH_UNAVAILABLE', 'FACE_PROCESS_FAILED', 'FACE_DEVICE_UNAVAILABLE', 'FACE_DEVICE_OTHER', 'FACE_SCAN_INTERRUPTED'];
+const CAPABILITY_RETRY_DELAYS_MS = [600, 1200] as const;
+
+function waitWithAbort(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(!signal.aborted);
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function isRetryableCapabilityError(value: unknown): boolean {
+  if (value instanceof ApiError) {
+    return value.status === 0 || value.status === 408 || value.status === 429 || value.status >= 500 || value.code === 'REQUEST_TIMEOUT';
+  }
+  if (value instanceof Error) {
+    return !['FACE_DISABLED', 'FACE_ACCESS_DENIED'].includes(value.message);
+  }
+  return true;
+}
+
 export function FaceLogin({ enrollment = false }: { enrollment?: boolean }) {
   const { user, completeFaceLogin } = useAuth(), { t } = useLanguage();
   const owner = enrollment ? user?.id || null : 'camera-login';
@@ -29,7 +56,7 @@ export function FaceLogin({ enrollment = false }: { enrollment?: boolean }) {
   const [singleGlance, setSingleGlance] = useState(false);
   const [cameraFailure, setCameraFailure] = useState<CameraError | null>(null);
   const [phase, setPhase] = useState<'idle' | 'starting' | 'capture' | 'scanning' | 'checking' | 'done'>('idle');
-  const [step, setStep] = useState(0), [password, setPassword] = useState(''), [error, setError] = useState('');
+  const [step, setStep] = useState(0), [password, setPassword] = useState(''), [error, setError] = useState(''), [statusError, setStatusError] = useState('');
   const [removed, setRemoved] = useState(false);
   const [challenge, setChallenge] = useState<FaceChallenge | null>(null);
   const flight = useRef<AbortController | null>(null), generation = useRef(0), frames = useRef<Blob[]>([]), capturing = useRef(false);
@@ -47,10 +74,29 @@ export function FaceLogin({ enrollment = false }: { enrollment?: boolean }) {
   };
   useEffect(() => {
     const abort = new AbortController(); let current = true;
-    setEnabled(false); setLoadingDevice(true); setAccountRegistered(false); setError('');
+    setEnabled(false); setLoadingDevice(true); setAccountRegistered(false); setError(''); setStatusError('');
     void (async () => {
-      const info = await apiClient<{ enabled: boolean; singleGlance?: boolean; accountLogin?: boolean; faceIdentify?: boolean }>('/face-login/capabilities', { signal: abort.signal });
-      if (!current || !info.enabled) return;
+      let info: { enabled: boolean; singleGlance?: boolean; accountLogin?: boolean; faceIdentify?: boolean } | null = null;
+      let lastCapabilityError: unknown = null;
+      for (let attempt = 0; attempt <= CAPABILITY_RETRY_DELAYS_MS.length; attempt++) {
+        try {
+          info = await apiClient<{ enabled: boolean; singleGlance?: boolean; accountLogin?: boolean; faceIdentify?: boolean }>(
+            '/face-login/capabilities',
+            { signal: abort.signal, timeoutMs: 5000 }
+          );
+          lastCapabilityError = null;
+          break;
+        } catch (value) {
+          if (!current || abort.signal.aborted) return;
+          lastCapabilityError = value;
+          const retryDelay = CAPABILITY_RETRY_DELAYS_MS[attempt];
+          if (retryDelay === undefined || !isRetryableCapabilityError(value)) throw value;
+          const shouldContinue = await waitWithAbort(retryDelay, abort.signal);
+          if (!current || !shouldContinue) return;
+        }
+      }
+      if (lastCapabilityError) throw lastCapabilityError;
+      if (!current || !info?.enabled) return;
       if (current) setAccountLogin(info.faceIdentify === true);
       if (enrollment && info.accountLogin) {
         const registration = await apiClient<{ devices: unknown[] }>('/face-login/devices', { signal: abort.signal });
@@ -64,7 +110,7 @@ export function FaceLogin({ enrollment = false }: { enrollment?: boolean }) {
         if (state.registered !== stored.registered || !stored.label) { stored = { ...stored, registered: state.registered, owner: owner!, label: user?.fullName || user?.email }; await saveFaceDevice(stored); }
       }
       if (current) { setDevice(!enrollment && available.filter(d => d.registered).length > 1 ? null : stored); setSingleGlance(info.singleGlance === true); setEnabled(true); }
-    })().catch(value => { if (current && !abort.signal.aborted) setError(errorText(value)); })
+    })().catch(value => { if (current && !abort.signal.aborted) setStatusError(errorText(value)); })
       .finally(() => { if (current) setLoadingDevice(false); });
     const invalidate = () => { current = false; abort.abort(); cancel(); setEnabled(false); };
     // Password sign-in clears the previous session even if the attempt fails.
@@ -168,7 +214,7 @@ export function FaceLogin({ enrollment = false }: { enrollment?: boolean }) {
     if (own !== generation.current) return;
     setDevice(saved); setPhase('idle'); setRemoved(true);
   };
-  if (!eligible || !enabled && !enrollment && !error) return null;
+  if (!eligible || !enabled && !enrollment && !error && !statusError) return null;
   const ownRegistration = accountRegistered || device?.registered && device.owner === owner;
   const otherRegistration = enrollment && device?.registered && device.owner !== owner;
   const active = ['starting', 'capture', 'scanning', 'checking'].includes(phase);
@@ -177,12 +223,12 @@ export function FaceLogin({ enrollment = false }: { enrollment?: boolean }) {
   return <section ref={sectionRef} className="space-y-4 rounded-xl border p-4" aria-label={t('faceLogin.title')}>
     {!enrollment && <>
       <h2 className="font-semibold">{t('faceLogin.title')}</h2>
-      <p className="text-sm leading-6 text-muted-foreground">{t(singleGlance ? 'faceLogin.singleGlanceHelp' : 'faceLogin.loginHelp')}</p>
-      {accountLogin && <p className="text-xs text-muted-foreground">{t('faceIdentify.help')}</p>}
+      {enabled && <p className="text-sm leading-6 text-muted-foreground">{t(singleGlance ? 'faceLogin.singleGlanceHelp' : 'faceLogin.loginHelp')}</p>}
+      {enabled && accountLogin && <p className="text-xs text-muted-foreground">{t('faceIdentify.help')}</p>}
       {enabled && accounts.length > 1 && !accountLogin && <div className="space-y-2"><label htmlFor="face-account" className="block text-sm font-medium">{t('workflowUpdate.chooseAccount')}</label><select id="face-account" disabled={active} value={device?.id || ''} onChange={event => { cancel(); setDevice(accounts.find(account => account.id === event.target.value) || null); }} className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"><option value="">{t('workflowUpdate.chooseAccount')}</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.label || `${t('workflowUpdate.unnamedAccount')} ${account.owner?.slice(-4) || account.id.slice(-4)}`}</option>)}</select><p className="text-xs text-muted-foreground">{t('workflowUpdate.accountHelp')}</p></div>}
     </>}
     {enrollment && loadingDevice && <p role="status" className="text-sm">{t('faceLogin.loadingStatus')}</p>}
-    {enrollment && !loadingDevice && !enabled && !error && <p role="status" className="text-sm">{t('faceLogin.disabled')}</p>}
+    {enrollment && !loadingDevice && !enabled && !error && !statusError && <p role="status" className="text-sm">{t('faceLogin.disabled')}</p>}
     {enrollment && removed && <p role="status" className="text-sm text-success">{t('faceLogin.removed')}</p>}
     {enrollment && enabled && ownRegistration && !active && <div className="space-y-4">
       <div role="status" className="flex items-start gap-3 rounded-lg border border-success/25 bg-success/5 p-4">
@@ -249,11 +295,17 @@ export function FaceLogin({ enrollment = false }: { enrollment?: boolean }) {
     </div>}
     {(cameraFailure || camera.error) && <p role="alert" className="text-sm text-destructive">{t(`faceVerification.${cameraFailure || camera.error!}`)}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{t(`faceLogin.${!enrollment && accountLogin && error === 'FACE_DEVICE_MISSING' ? 'FACE_ACCOUNT_UNAVAILABLE' : error}` as TranslationKey)}</p>}
+    {!error && !enabled && statusError && (
+      <div role="status" className="space-y-1 rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
+        <p className="font-medium text-foreground">{t('faceLogin.statusUnavailableTitle')}</p>
+        <p className="leading-5">{t('faceLogin.statusUnavailableHelp')}</p>
+      </div>
+    )}
     {phase === 'checking' && <p role="status" className="text-sm">{t(enrollment ? 'faceLogin.finishingSetup' : 'faceLogin.checking')}</p>}
     {phase === 'starting' && <p role="status" className="text-sm">{t('faceLogin.starting')}</p>}
     <div className="flex flex-wrap gap-2">
       {!active && enabled && !enrollment && <Button type="button" onClick={() => void start()} disabled={loadingDevice || (!accountLogin && !device?.registered)}>{t('faceLogin.signIn')}</Button>}
-      {!loadingDevice && !enabled && error && <Button type="button" variant="outline" onClick={() => setLoadAttempt(value => value+1)}>{t('faceLogin.retryStatus')}</Button>}
+      {!loadingDevice && !enabled && (statusError || error) && <Button type="button" variant="outline" size="sm" onClick={() => setLoadAttempt(value => value+1)}>{t('faceLogin.retryStatus')}</Button>}
       {active && <Button type="button" variant="outline" onClick={cancel}>{t('common.cancel')}</Button>}
     </div>
     {enrollment && !active && <div className="space-y-3 border-t pt-4">
@@ -266,6 +318,6 @@ export function FaceLogin({ enrollment = false }: { enrollment?: boolean }) {
       {enabled && owner && <FaceDeviceManager accountMode={accountLogin} ownerId={owner} currentDeviceId={device && (!device.owner || device.owner === owner) ? device.id : null}
         registered={Boolean(ownRegistration)} onRemoved={devicesRemoved} />}
     </div>}
-    {!enrollment && !accountLogin && !device?.registered && <p className="text-xs text-muted-foreground">{t('faceLogin.noDevice')}</p>}
+    {!enrollment && enabled && !accountLogin && !device?.registered && <p className="text-xs text-muted-foreground">{t('faceLogin.noDevice')}</p>}
   </section>;
 }

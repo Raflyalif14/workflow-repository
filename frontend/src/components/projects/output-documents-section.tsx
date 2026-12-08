@@ -48,6 +48,7 @@ import type { Project, ProjectOutputDocumentItem } from "@/types/project";
 import { OutputDocumentFiles, formatOutputFileSize } from "./output-document-files";
 import { getOutputDraftSubmitRequest } from "@/lib/output-document-draft";
 import { getOutputArchiveErrorKey } from "@/lib/output-archive-error";
+import { getLocalDateOnlyKey } from "@/lib/dates";
 
 interface OutputDocumentsSectionProps {
   project: Project;
@@ -55,6 +56,7 @@ interface OutputDocumentsSectionProps {
   milestoneId?: string;
   milestoneStatus?: string;
   milestoneStartDate?: string | null;
+  milestoneStartedAt?: string | null;
   milestonePicId?: string | null;
 }
 
@@ -379,7 +381,7 @@ function VersionHistoryDialog({ projectId, document, onClose }: { projectId: str
   );
 }
 
-export function OutputDocumentsSection({ project, milestoneId, milestoneStatus, milestoneStartDate, milestonePicId }: OutputDocumentsSectionProps) {
+export function OutputDocumentsSection({ project, milestoneId, milestoneStatus, milestoneStartDate, milestoneStartedAt, milestonePicId }: OutputDocumentsSectionProps) {
   const { user } = useAuth();
   const outputQuery = useOutputDocuments(project.id);
   const submit = useSubmitOutputDocuments(project.id);
@@ -436,7 +438,7 @@ export function OutputDocumentsSection({ project, milestoneId, milestoneStatus, 
   );
   const isHeadSa = user?.role === "HEAD_SA";
   const isAssignedPic = (user?.role === "SA" || user?.role === "HEAD_SA") && project.pic?.id === user?.id;
-  const isBeforeStart = Boolean(milestoneStartDate && milestoneStartDate.slice(0, 10) > new Date().toISOString().slice(0, 10));
+  const isBeforeStart = !milestoneStartedAt && Boolean(milestoneStartDate && milestoneStartDate.slice(0, 10) > getLocalDateOnlyKey());
   const canUpload = Boolean(isAssignedPic && project.status === "ACTIVE" && !project.is_postponed
     && (!milestoneId || (milestoneStatus === "IN_PROGRESS" && milestonePicId === user?.id)) && !isBeforeStart);
   const canReadHistory = Boolean(isHeadSa || isAssignedPic);

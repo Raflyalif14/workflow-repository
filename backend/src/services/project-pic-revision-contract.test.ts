@@ -6,7 +6,7 @@ async function main() {
   const original = supabaseAdmin.from;
   let row: any = { id: 'fixture-project', sales_id: 'fixture-sales', pic_revision: 1, pic_revision_exact: '1' };
   (supabaseAdmin as any).from = (table: string) => {
-    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, order: () => q, range: () => q, single: async () => ({ data: row, error: null }),
+    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, order: () => q, limit: () => q, range: () => q, single: async () => ({ data: row, error: null }),
       then: (resolve: any, reject: any) => Promise.resolve({ data: table === 'projects' ? [row] : [], error: null, count: 1 }).then(resolve, reject) };
     return q;
   };

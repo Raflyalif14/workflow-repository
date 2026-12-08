@@ -244,6 +244,8 @@ export function resolveNextAction(
   actor?: CurrentActor,
   context?: {
     activeRevisionMilestoneId?: string | null;
+    milestonesLoaded?: boolean;
+    milestonesError?: boolean;
     outputDocuments?: Array<{ milestoneId?: string | null; key: string; name: string; isSelected?: boolean; isRequired?: boolean }>;
   }
 ): NextActionInfo {
@@ -395,6 +397,27 @@ export function resolveNextAction(
 
   // ─── 5. ACTIVE Project ───
   if (project.status === "ACTIVE") {
+    if (milestones.length === 0) {
+      if (context?.milestonesError) {
+        return {
+          title: translate("milestone.noMilestones"),
+          description: translate("dashboardPage.stageUnavailable"),
+          actionType: "NONE",
+          isWaiting: false,
+          canPerformAction: false,
+        };
+      }
+      if (context?.milestonesLoaded === false) {
+        return {
+          title: translate("milestone.loading"),
+          description: translate("copy.checkingProgress"),
+          actionType: "NONE",
+          isWaiting: false,
+          canPerformAction: false,
+        };
+      }
+    }
+
     const currentMilestone = resolveCurrentStage(milestones);
     if (!currentMilestone) {
       return {
@@ -497,7 +520,7 @@ export function resolveNextAction(
 
       if (stageRole === "SA") {
         if (isAssignedPic) {
-          const isBeforeStart = isInitialSubmissionBeforeEffectiveStart(
+          const isBeforeStart = !currentMilestone.started_at && isInitialSubmissionBeforeEffectiveStart(
             currentMilestone.start_date,
             context?.activeRevisionMilestoneId === currentMilestone.id
           );

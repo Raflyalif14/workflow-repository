@@ -58,16 +58,18 @@ export async function connectionStatus(userId: string) {
   if(error) throw new GoogleCalendarError('GOOGLE_STORAGE_UNAVAILABLE');
   return {configured:true,status:data?.status || 'NOT_CONNECTED',lastSyncedAt:data?.last_synced_at || null,lastError:data?.last_error || null};
 }
-export async function beginGoogleConnection(userId: string) {
+export async function beginGoogleConnection(userId: string, loginHint?: string) {
   requireGoogleConfig();
   const current = await connectionStatus(userId);
   if (current.status !== 'NOT_CONNECTED') throw new GoogleCalendarError('GOOGLE_ALREADY_CONNECTED',409);
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(32).toString('base64url');
   const {error}=await db.from('google_calendar_oauth').upsert({user_id:userId,state_hash:hash(state),verifier:encryptToken(verifier,userId),expires_at:new Date(Date.now()+600000).toISOString()});
   if(error) throw new GoogleCalendarError('GOOGLE_STORAGE_UNAVAILABLE');
+  const trimmedHint = typeof loginHint === 'string' ? loginHint.trim() : '';
   const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.search=new URLSearchParams({client_id:calendarConfig().clientId,redirect_uri:calendarConfig().redirectUri,response_type:'code',
-    scope:calendarScope,access_type:'offline',prompt:'consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
+    scope:calendarScope,access_type:'offline',prompt:'consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',
+    ...(trimmedHint ? { login_hint: trimmedHint } : {})}).toString();
   return {url:url.toString()};
 }
 export async function completeGoogleConnection(userId: string, code: string, state: string) {

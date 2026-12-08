@@ -202,7 +202,16 @@ export function ProjectMilestoneKanban({
                       ? translateOutputName(doc.key, doc.name)
                       : milestone.name;
                     const canStart = canStartStage(milestone);
-                    const picName = milestone.pic?.full_name || milestone.pic?.fullName || project.pic?.fullName || project.pic?.full_name;
+                    const stageRole = milestone.workflow_stage?.default_role;
+                    const isSalesStage = stageRole === "SALES";
+                    const picName = isSalesStage
+                      ? project.sales?.full_name || project.sales?.fullName || milestone.pic?.full_name || milestone.pic?.fullName
+                      : milestone.pic?.full_name || milestone.pic?.fullName || project.pic?.fullName || project.pic?.full_name;
+                    const ownerDisplay = picName
+                      ? isSalesStage
+                        ? `${translateI18n("role.SALES")}: ${picName}`
+                        : picName
+                      : translateI18n("ui.noOwner");
                     const picInitials = picName
                       ? picName
                           .split(" ")
@@ -210,6 +219,8 @@ export function ProjectMilestoneKanban({
                           .slice(0, 2)
                           .join("")
                           .toUpperCase()
+                      : isSalesStage
+                      ? "SL"
                       : "SA";
 
                     return (
@@ -309,22 +320,23 @@ export function ProjectMilestoneKanban({
                           </div>
                           {milestone.duration_working_days ? (
                             <span className="text-[10px] text-muted-foreground/80">
-                              {translateI18n("kanban.workingDays", {
-                                count: milestone.duration_working_days,
-                              })}
+                              {translateI18n(
+                                milestone.duration_working_days === 1 ? "kanban.workingDay" : "kanban.workingDays",
+                                { count: milestone.duration_working_days }
+                              )}
                             </span>
                           ) : null}
                         </div>
 
                         {/* Footer: PIC & Quick Action */}
                         <div className="mt-2 flex items-center justify-between pt-1">
-                          {/* PIC badge */}
-                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-[9px] font-semibold text-primary">
+                          {/* PIC / Owner badge */}
+                          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[9px] font-semibold text-primary">
                               {picInitials}
                             </span>
-                            <span className="max-w-[110px] truncate text-[11px]">
-                              {picName || translateI18n("ui.noOwner")}
+                            <span className="max-w-[150px] truncate text-[11px]" title={ownerDisplay}>
+                              {ownerDisplay}
                             </span>
                           </div>
 

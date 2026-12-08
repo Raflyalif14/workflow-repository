@@ -1,6 +1,6 @@
 import { mutateBusiness, BusinessRequestContext } from './business-audit.service';
 import { supabaseAdmin } from '../config/supabase';
-import { HolidayInput, addWorkingDays, calculateWorkingDaysBetween, getRemainingWorkingDays } from '../utils/dates';
+import { HolidayInput, addWorkingDays, calculateWorkingDaysBetween, getRemainingWorkingDays, isHoliday, isWeekend } from '../utils/dates';
 import { SaveMilestoneDeadlineInput } from '../validators/deadline.validator';
 import { notifyDeadlineChangeRequested } from './deadline-notification.service';
 import { HolidayService } from './holiday.service';
@@ -188,11 +188,22 @@ export class DeadlineService {
     };
   }
 
-  static async calculateDeadline(startDate: string, durationWorkingDays: number) {
+  static async calculateDeadline(
+    startDate: string,
+    durationWorkingDays: number,
+    options?: { requireWorkingStartDate?: boolean }
+  ) {
+    if (options?.requireWorkingStartDate && isWeekend(startDate)) {
+      throw new Error('Start date must be a working day (Monday–Friday).');
+    }
+
     let estimatedEndDate = buildEstimatedEndDate(startDate, durationWorkingDays);
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const holidays = await HolidayService.getActiveHolidaysBetween(startDate, estimatedEndDate);
+      if (attempt === 0 && options?.requireWorkingStartDate && isHoliday(startDate, holidays)) {
+        throw new Error('Start date cannot fall on an active holiday.');
+      }
       const dueDate = addWorkingDays(startDate, durationWorkingDays, holidays);
       const dueDateKey = toDateKey(dueDate);
 
@@ -289,10 +300,11 @@ export class DeadlineService {
     return (data || []).map((row) => mapDeadlineHistory(row, users));
   }
 
-  static async getMilestoneDeadlineStatus(milestoneId: string, actor: Actor) {
-    const milestone = await this.getMilestone(milestoneId);
-    this.ensureCanViewDeadline(milestone, actor);
-
+  static buildMilestoneDeadlineStatus(
+    milestone: { id: string; status: string; due_date: string | null },
+    today: string,
+    holidays: HolidayInput[]
+  ) {
     if (!milestone.due_date) {
       return {
         milestone_id: milestone.id,
@@ -302,16 +314,47 @@ export class DeadlineService {
       };
     }
 
-    const today = toDateKey(new Date());
-    const startDate = today <= milestone.due_date ? today : milestone.due_date;
-    const endDate = today <= milestone.due_date ? milestone.due_date : today;
-    const holidays = await HolidayService.getActiveHolidaysBetween(startDate, endDate);
     const status = this.calculateDeadlineStatus(milestone.status, milestone.due_date, today, holidays);
-
     return {
       milestone_id: milestone.id,
       due_date: milestone.due_date,
       ...status,
     };
+  }
+
+  static async getBatchMilestoneDeadlineStatuses(
+    milestones: Array<{ id: string; status: string; due_date: string | null }>
+  ) {
+    const result = new Map<string, ReturnType<typeof DeadlineService.buildMilestoneDeadlineStatus>>();
+    if (!milestones.length) return result;
+
+    const dueDates = milestones.map((item) => item.due_date).filter((date): date is string => Boolean(date));
+    const today = toDateKey(new Date());
+    let holidays: HolidayInput[] = [];
+
+    if (dueDates.length) {
+      const boundaries = [today, ...dueDates].sort();
+      holidays = await HolidayService.getActiveHolidaysBetween(boundaries[0], boundaries[boundaries.length - 1]);
+    }
+
+    for (const milestone of milestones) {
+      result.set(milestone.id, this.buildMilestoneDeadlineStatus(milestone, today, holidays));
+    }
+    return result;
+  }
+
+  static async getMilestoneDeadlineStatus(milestoneId: string, actor: Actor) {
+    const milestone = await this.getMilestone(milestoneId);
+    this.ensureCanViewDeadline(milestone, actor);
+
+    const today = toDateKey(new Date());
+    if (!milestone.due_date) {
+      return this.buildMilestoneDeadlineStatus(milestone, today, []);
+    }
+
+    const startDate = today <= milestone.due_date ? today : milestone.due_date;
+    const endDate = today <= milestone.due_date ? milestone.due_date : today;
+    const holidays = await HolidayService.getActiveHolidaysBetween(startDate, endDate);
+    return this.buildMilestoneDeadlineStatus(milestone, today, holidays);
   }
 }

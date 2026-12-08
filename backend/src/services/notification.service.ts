@@ -4,6 +4,7 @@ import {
   UpdateNotificationPreferencesInput,
 } from '../validators/notification.validator';
 import { TelegramDeliveryService } from './telegram-delivery.service';
+import { EmailNotificationService } from './email-notification.service';
 import { localizeNotificationText } from './notification-localization';
 
 type NotificationRow = {
@@ -38,6 +39,9 @@ export type CreateNotificationInput = {
   projectName?: string;
   milestoneName?: string;
   meetingTitle?: string;
+  note?: string | null;
+  noteLabel?: string | null;
+  extraDetails?: Array<{ label: string; value: string }>;
 };
 
 export class NotificationServiceError extends Error {
@@ -182,7 +186,7 @@ export class NotificationService {
     let language: 'en' | 'id' = 'en';
     const { data: recipient, error: languageError } = await supabaseAdmin
       .from('users')
-      .select('preferred_language')
+      .select('preferred_language,email,full_name,is_active')
       .eq('id', userId)
       .maybeSingle();
     if (!languageError && recipient?.preferred_language === 'id') language = 'id';
@@ -211,6 +215,25 @@ export class NotificationService {
       title: notification.title,
       message: notification.message,
       actionUrl: notification.action_url,
+    });
+    void EmailNotificationService.dispatchBestEffort({
+      recipientUserId: userId,
+      recipientEmail: (recipient as { email?: string | null } | null)?.email,
+      recipientName: (recipient as { full_name?: string | null } | null)?.full_name,
+      recipientIsActive:
+        typeof (recipient as { is_active?: boolean | null } | null)?.is_active === 'boolean'
+          ? Boolean((recipient as { is_active?: boolean | null }).is_active)
+          : undefined,
+      language,
+      type: notification.type,
+      title: notification.title,
+      message: notification.message,
+      projectId: notification.project_id,
+      projectName: input.projectName || null,
+      actionUrl: notification.action_url,
+      note: input.note,
+      noteLabel: input.noteLabel,
+      extraDetails: input.extraDetails,
     });
 
     return notification;

@@ -14,6 +14,7 @@ const requiredKanbanKeys = [
   "noStages",
   "startStage",
   "starting",
+  "workingDay",
   "workingDays",
   "dueOn",
   "noDueDate",
@@ -129,4 +130,48 @@ assert.deepEqual(
   "Items in column must be sorted in ascending order of displayOrder"
 );
 
-console.log("Kanban i18n parity, column categorization, and step order tests passed successfully.");
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import * as auth from "@/components/auth/auth-provider";
+import { ProjectMilestoneKanban } from "@/components/projects/project-milestone-kanban";
+import { setActiveLanguage, translate } from "@/i18n";
+
+const originalUseAuth = auth.useAuth;
+(auth as any).useAuth = () => ({ user: { id: "sa-1", role: "SA", isActive: true } });
+try {
+  setActiveLanguage("en");
+  const html = renderToStaticMarkup(
+    React.createElement(ProjectMilestoneKanban, {
+      project: {
+        id: "proj-2",
+        name: "project 2",
+        customer: "Acme",
+        sales_id: "sales-1",
+        status: "ACTIVE",
+        is_postponed: false,
+        sales: { id: "sales-1", full_name: "Sales Test", email: "sales@example.com" },
+        pic: { id: "sa-2", fullName: "SA Solution Architect Test 2", email: "sa2@example.com" },
+      } as any,
+      milestones: [
+        {
+          id: "m-tender",
+          project_id: "proj-2",
+          name: "Tender Process",
+          step_order: 4,
+          status: "CREATED",
+          duration_working_days: 1,
+          workflow_stage: { default_role: "SALES", stage_key: "TENDER_PROCESS" },
+        } as any,
+      ],
+      onSelectMilestone: () => {},
+    })
+  );
+  assert.ok(html.includes(`${translate("role.SALES")}: Sales Test`), "Sales stage card on Kanban should show Sales owner instead of SA PIC");
+  assert.ok(!html.includes("SA Solution Architect Test 2"), "Sales stage card must not fall back to SA PIC");
+  assert.ok(html.includes("1 working day") && !html.includes("1 working days"), "Kanban duration should use singular working day for 1");
+} finally {
+  (auth as any).useAuth = originalUseAuth;
+  setActiveLanguage("en");
+}
+
+console.log("Kanban i18n parity, column categorization, owner display, singular duration, and step order tests passed successfully.");

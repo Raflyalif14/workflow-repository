@@ -67,21 +67,32 @@ import { ProjectMilestoneKanban } from "@/components/projects/project-milestone-
 import { PlanReviewDialog } from "@/components/projects/project-plan-review-dialog";
 import { StatusBadge } from "@/components/projects/project-status-badge";
 import { formatIdr, formatDateTime } from "@/lib/project-detail-format";
+import { resolveProjectDetailViewState } from "@/lib/project-detail-view-state";
 import { ProjectResultCard } from "@/components/projects/project-result-card";
 import { triggerWonConfetti } from "@/lib/confetti";
 
 export default function ProjectDetailPage() {
   useLanguage();
   const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
-  const { data: project, isLoading: projectLoading, isError, refetch: refetchProject } = useProject(id, { includeActivity: false });
+  const { user, isLoading: authLoading } = useAuth();
+  const { data: project, isLoading: projectLoading, isFetching: projectFetching, isError, refetch: refetchProject } = useProject(id, { includeActivity: false });
+  const detailViewState = resolveProjectDetailViewState({
+    projectId: id,
+    authLoading,
+    hasUser: Boolean(user),
+    hasProject: Boolean(project),
+    isLoading: projectLoading,
+    isFetching: projectFetching,
+    isError,
+  });
   const { data: milestoneData, isLoading: milestonesLoading, isError: milestonesError, refetch: refetchMilestones } = useProjectMilestones(id);
   const allMilestones = useMemo(() => milestoneData ?? [], [milestoneData]);
   const milestones = useMemo(() => [...activePhaseMilestones(project, allMilestones)].sort(compareMilestoneSchedule), [allMilestones, project]);
   const outputReadiness = useOutputDocuments(id);
   const progress = !milestonesError && milestoneData ? calculateProjectMilestoneProgress(milestones) : null;
   const { data: planApproval } = useProjectPlanApproval(id);
-  const approvalQueries = useMilestoneApprovalStates(milestones, Boolean(milestones.length));
+  const hasBatchedApprovals = milestones.every((milestone) => milestone.deadline_approval !== undefined);
+  const approvalQueries = useMilestoneApprovalStates(milestones, Boolean(milestones.length) && !hasBatchedApprovals);
   const [businessConfirmation, setBusinessConfirmation] = useState<"PLAN" | "RESUME" | null>(null);
   const outcomeSaving = useRef(false);
   const [outcomeConfirming, setOutcomeConfirming] = useState(false);
@@ -157,13 +168,16 @@ export default function ProjectDetailPage() {
     const states = new Map<string, MilestoneApprovalState>();
     milestones.forEach((milestone, index) => {
       states.set(milestone.id, {
-        deadlineApproval: approvalQueries[index]?.data ?? null,
+        deadlineApproval:
+          milestone.deadline_approval !== undefined
+            ? milestone.deadline_approval
+            : approvalQueries[index]?.data ?? null,
       });
     });
     return states;
   }, [approvalQueries, milestones]);
 
-  if (projectLoading) {
+  if (detailViewState === "loading") {
     return (
       <div className="container py-16 space-y-6">
         <div className="h-8 w-32 bg-muted/40 rounded animate-pulse" />
@@ -177,17 +191,19 @@ export default function ProjectDetailPage() {
     );
   }
 
-  if (isError || !project) {
+  if (detailViewState === "not_found" || !project) {
     return (
-      <div className="container py-16 text-center space-y-3">
-        <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
-        <h2 className="text-lg font-bold text-foreground">{translateI18n("copy.projectNotFound")}</h2>
-        <p className="text-xs text-muted-foreground">{translateI18n("copy.projectNoAccess")}</p>
-        <Link href="/projects" prefetch={true}>
-          <Button variant="outline" size="sm">
-            {translateI18n("copy.backToProject")}
-          </Button>
-        </Link>
+      <div className="container mx-auto flex max-w-md flex-col items-center px-4 py-16 text-center">
+        <AlertTriangle className="h-10 w-10 text-destructive" />
+        <h2 className="mt-4 text-lg font-bold text-foreground">{translateI18n("copy.projectNotFound")}</h2>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{translateI18n("copy.projectNoAccess")}</p>
+        <div className="mt-5">
+          <Link href="/projects" prefetch={true} className="inline-block">
+            <Button variant="outline" size="sm">
+              {translateI18n("copy.backToProject")}
+            </Button>
+          </Link>
+        </div>
       </div>
     );
   }
@@ -221,6 +237,8 @@ export default function ProjectDetailPage() {
     role: user?.role,
     fullName: user?.fullName,
   }, {
+    milestonesLoaded: !milestonesLoading && Boolean(milestoneData),
+    milestonesError,
     outputDocuments: outputReadiness.data?.documents?.filter(
       (doc) => !doc.milestoneId || milestones.some((m) => m.id === doc.milestoneId)
     ),

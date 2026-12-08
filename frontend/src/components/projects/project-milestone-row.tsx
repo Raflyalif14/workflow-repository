@@ -93,8 +93,18 @@ export function MilestoneRow({
   const [message, setMessage] = useState("");
   const [uploadedDocumentCount, setUploadedDocumentCount] = useState(0);
 
-  const deadlineApproval = approvalState?.deadlineApproval || null;
-  const deadlineStatusQuery = useMilestoneDeadlineStatus(milestone.id);
+  const deadlineApproval =
+    milestone.deadline_approval !== undefined
+      ? milestone.deadline_approval
+      : approvalState?.deadlineApproval || null;
+  const prefetchedDeadlineStatus = milestone.deadline_status_info ?? undefined;
+  const deadlineStatusQuery = useMilestoneDeadlineStatus(
+    milestone.id,
+    prefetchedDeadlineStatus === undefined
+  );
+  const resolvedDeadlineStatus = prefetchedDeadlineStatus ?? deadlineStatusQuery.data;
+  const deadlineStatusLoading = prefetchedDeadlineStatus === undefined && deadlineStatusQuery.isLoading;
+  const deadlineStatusError = prefetchedDeadlineStatus === undefined && deadlineStatusQuery.isError;
   const milestoneOutputs = useOutputDocuments(project.id);
   const milestoneStatus = getMilestoneDisplayStatus(milestone);
   const effectiveDeadline = getEffectiveDeadline(milestone);
@@ -117,13 +127,13 @@ export function MilestoneRow({
   const isCompleted = isMilestoneCompleted(milestone);
 
   const hasPendingDeadline = deadlineApproval?.status === "PENDING";
-  const deadlineHealth: DeadlineHealthPresentation = deadlineStatusQuery.isLoading
+  const deadlineHealth: DeadlineHealthPresentation = deadlineStatusLoading
     ? { label: "Checking...", tone: "neutral" }
-    : deadlineStatusQuery.isError || !deadlineStatusQuery.data
+    : deadlineStatusError || !resolvedDeadlineStatus
     ? { label: "Unavailable", tone: "neutral" }
     : getDeadlineHealthPresentation(
-        deadlineStatusQuery.data.deadline_status,
-        deadlineStatusQuery.data.remaining_working_days
+        resolvedDeadlineStatus.deadline_status,
+        resolvedDeadlineStatus.remaining_working_days
       );
 
   const canComplete =
@@ -132,7 +142,7 @@ export function MilestoneRow({
     !isAssignPic &&
     ((stageRole === "SALES" && isSalesOwner) || (stageRole === "HEAD_SA" && isHeadSa)
       || (stageRole === "SA" && isAssignedPic && hasNoSelectedOutput
-        && !isInitialSubmissionBeforeEffectiveStart(milestone.start_date, false)));
+        && (Boolean(milestone.started_at) || !isInitialSubmissionBeforeEffectiveStart(milestone.start_date, false))));
 
   const canReviewDeadline = projectIsActive && isHeadSa && hasPendingDeadline;
   const canRequestDeadlineChange =
@@ -526,7 +536,7 @@ export function MilestoneRow({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-0 text-xs text-muted-foreground sm:pl-9">
             <span>{stageRole === 'SALES' ? translateI18n('role.SALES') : translateI18n("milestoneCompact.pic")}: <strong className="font-medium text-foreground">{stageRole === 'SALES' ? salesOwnerName : milestone.pic?.full_name || milestone.pic?.fullName || translateI18n("milestoneCompact.unassigned")}</strong></span>
             <span>{translateI18n("milestoneCompact.due")}: <strong className="font-medium text-foreground">{formatDate(milestone.due_date)}</strong></span>
-            {!deadlineStatusQuery.isLoading && !deadlineStatusQuery.isError && <span className={deadlineHealth.tone === "destructive" ? "font-medium text-destructive" : deadlineHealth.tone === "warning" ? "font-medium text-warning" : ""}>{translateI18n(`milestoneCompact.deadline_${deadlineStatusQuery.data?.deadline_status || "NOT_SET"}`)}</span>}
+            {!deadlineStatusLoading && !deadlineStatusError && <span className={deadlineHealth.tone === "destructive" ? "font-medium text-destructive" : deadlineHealth.tone === "warning" ? "font-medium text-warning" : ""}>{translateI18n(`milestoneCompact.deadline_${resolvedDeadlineStatus?.deadline_status || "NOT_SET"}`)}</span>}
             {stageRole === "SA" && !milestoneOutputs.isLoading && !milestoneOutputs.isError && (
               <span className="font-medium text-foreground">{outputCounts.total === null
                 ? translateI18n("milestoneCompact.approvedVisible", { count: outputCounts.approved })
@@ -600,7 +610,7 @@ export function MilestoneRow({
 
       {stageRole === "SA" && (
         <div className="mt-3">
-          <OutputDocumentsSection project={project} milestoneId={milestone.id} milestoneStatus={milestoneStatus} milestoneStartDate={milestone.start_date} milestonePicId={milestone.pic_id} />
+          <OutputDocumentsSection project={project} milestoneId={milestone.id} milestoneStatus={milestoneStatus} milestoneStartDate={milestone.start_date} milestoneStartedAt={milestone.started_at} milestonePicId={milestone.pic_id} />
         </div>
       )}
 
@@ -610,6 +620,9 @@ export function MilestoneRow({
           <div><dt className="text-muted-foreground">{translateI18n("copy.startLabel")}</dt><dd className="font-medium text-foreground">{formatDate(effectiveDeadline.start_date)}</dd></div>
           <div><dt className="text-muted-foreground">{translateI18n("copy.durationLabel")}</dt><dd className="font-medium text-foreground">{effectiveDeadline.duration_working_days ?? "-"} {translateI18n("milestoneCompact.workingDays")}</dd></div>
           <div><dt className="text-muted-foreground">{translateI18n("copy.dueLabel")}</dt><dd className="font-medium text-foreground">{formatDate(effectiveDeadline.due_date)}</dd></div>
+          {milestone.started_at && (
+            <div><dt className="text-muted-foreground">{translateI18n("milestoneCompact.actualStart")}</dt><dd className="font-medium text-foreground">{formatDate(milestone.started_at)}</dd></div>
+          )}
         </dl>
         {deadlineApproval?.deadline && <div className="mt-3 border-t border-border/40 pt-3 text-xs">
           <p className="font-medium text-foreground">{translateI18n("milestoneCompact.deadlineChange")} <DeadlineBadge status={deadlineApproval.status} /></p>

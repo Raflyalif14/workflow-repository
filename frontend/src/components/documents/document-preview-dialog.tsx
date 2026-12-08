@@ -382,29 +382,29 @@ export function DocumentPreviewDialog({
       </div>
 
       {/* Footer / Action Bar */}
-      <DialogFooter className="mt-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          {(onDownload || fileUrl) && !isFallbackCard && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              onClick={handleDownload}
-            >
-              <Download className="h-4 w-4 text-primary" />
-              <span>{translateI18n("docPreview.downloadFile")}</span>
-            </Button>
-          )}
-        </div>
+      <DialogFooter className="mt-4 flex flex-col gap-2 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between sm:space-x-0 shrink-0">
+        {(onDownload || fileUrl) && !isFallbackCard ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full justify-center gap-1.5 sm:w-auto"
+            onClick={handleDownload}
+          >
+            <Download className="h-4 w-4 text-primary" />
+            <span>{translateI18n("docPreview.downloadFile")}</span>
+          </Button>
+        ) : (
+          <div className="hidden sm:block" />
+        )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
           {canReview && onRequestRevision && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10"
+              className="flex-1 justify-center gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 sm:flex-initial"
               onClick={() => {
                 onOpenChange(false);
                 onRequestRevision();
@@ -420,7 +420,7 @@ export function DocumentPreviewDialog({
               type="button"
               variant="default"
               size="sm"
-              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="flex-1 justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white sm:flex-initial"
               onClick={() => {
                 onOpenChange(false);
                 onApprove();
@@ -431,7 +431,13 @@ export function DocumentPreviewDialog({
             </Button>
           )}
 
-          <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={canReview ? "flex-1 justify-center sm:flex-initial" : "w-full justify-center sm:w-auto"}
+            onClick={() => onOpenChange(false)}
+          >
             {translateI18n("docPreview.close")}
           </Button>
         </div>

@@ -66,6 +66,7 @@ export const ENV = {
   SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:3000',
   APP_BASE_URL: process.env.APP_BASE_URL || 'http://localhost:3000',
+  SMTP_ENABLED: process.env.SMTP_ENABLED || 'false',
   SMTP_HOST: process.env.SMTP_HOST || '',
   SMTP_PORT: process.env.SMTP_PORT || '587',
   SMTP_SECURE: process.env.SMTP_SECURE || 'false',
@@ -80,4 +81,5 @@ export const ENV = {
   TELEGRAM_BOT_USERNAME: process.env.TELEGRAM_BOT_USERNAME || '',
   TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || '',
   TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET || '',
+  TELEGRAM_MODE: (process.env.TELEGRAM_MODE || 'auto').trim().toLowerCase(),
 };

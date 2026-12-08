@@ -156,15 +156,24 @@
 /* ─── In-Browser DOCX Preview Styles ─── */
 .docx-wrapper {
   background: transparent !important;
-  padding: 1rem !important;
+  padding: 0.75rem !important;
   display: flex !important;
   flex-direction: column !important;
-  align-items: center !important;
+  align-items: flex-start !important;
+  min-width: fit-content !important;
+  width: 100% !important;
   min-height: 100% !important;
+}
+
+@media (min-width: 640px) {
+  .docx-wrapper {
+    padding: 1.25rem !important;
+  }
 }
 
 .docx-wrapper > section.docx {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12) !important;
+  margin-inline: auto !important;
   margin-bottom: 1.5rem !important;
   border-radius: 4px !important;
 }

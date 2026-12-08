@@ -78,12 +78,14 @@ export function OutputRepositoryRow({
                 key={file.id}
                 className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
               >
-                <FileText className={`h-4 w-4 shrink-0 ${getFileIconColor(file.fileName)}`} />
-                <span
-                  className="font-medium text-foreground max-w-[280px] sm:max-w-[420px] md:max-w-[560px] truncate"
-                  title={file.fileName}
-                >
-                  {file.fileName}
+                <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+                  <FileText className={`h-4 w-4 shrink-0 ${getFileIconColor(file.fileName)}`} />
+                  <span
+                    className="min-w-0 flex-1 font-medium text-foreground sm:max-w-[420px] md:max-w-[560px] truncate"
+                    title={file.fileName}
+                  >
+                    {file.fileName}
+                  </span>
                 </span>
                 {typeof file.fileSize === "number" && (
                   <span className="text-[11px] text-muted-foreground shrink-0">
@@ -263,12 +265,14 @@ export function DocumentRow({
 
         {latestVersion ? (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground pt-0.5">
-            <FileText className={`h-4 w-4 shrink-0 ${getFileIconColor(latestVersion.fileName)}`} />
-            <span
-              className="font-medium text-foreground max-w-[280px] sm:max-w-[420px] md:max-w-[560px] truncate"
-              title={latestVersion.fileName}
-            >
-              {latestVersion.fileName}
+            <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+              <FileText className={`h-4 w-4 shrink-0 ${getFileIconColor(latestVersion.fileName)}`} />
+              <span
+                className="min-w-0 flex-1 font-medium text-foreground sm:max-w-[420px] md:max-w-[560px] truncate"
+                title={latestVersion.fileName}
+              >
+                {latestVersion.fileName}
+              </span>
             </span>
             <span className="text-[11px] text-muted-foreground shrink-0">
               ({(latestVersion.fileSize / 1024 / 1024).toFixed(2)} MB)

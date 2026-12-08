@@ -37,9 +37,17 @@ export interface ProjectMilestonePhase4 {
   pic?: { id: string; full_name?: string; fullName?: string; email: string; role: string } | null;
   workflow_stage?: { id: string; default_role: string; stage_key?: string | null } | null;
   start_date?: string | null;
+  started_at?: string | null;
   duration_working_days?: number | null;
   due_date?: string | null;
   completed_at?: string | null;
+  deadline_approval?: MilestoneDeadlineApproval | null;
+  deadline_status_info?: {
+    milestone_id: string;
+    due_date: string | null;
+    deadline_status: "NOT_SET" | "ON_TRACK" | "DUE_SOON" | "OVERDUE" | "COMPLETED";
+    remaining_working_days: number | null;
+  } | null;
   created_at: string;
   updated_at: string;
 }

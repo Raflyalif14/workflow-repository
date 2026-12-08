@@ -15,7 +15,9 @@ export async function calculateOutputTimeline(entries: SaveProjectTimelineInput[
     if (!entry.outputDocumentId) continue;
     const output = selected.find(row => row.id === entry.outputDocumentId && row.milestone_id === entry.milestoneId);
     if (!output) throw new Error('Output document is not selected in this project phase.');
-    const calculated = await DeadlineService.calculateDeadline(entry.startDate, entry.durationWorkingDays);
+    const calculated = await DeadlineService.calculateDeadline(entry.startDate, entry.durationWorkingDays, {
+      requireWorkingStartDate: true,
+    });
     updates.push({ id: output.id, milestone_id: output.milestone_id, ...calculated });
     const previous = parents.get(output.milestone_id);
     parents.set(output.milestone_id, {

@@ -20,5 +20,6 @@ router.get('/', UserController.listUsers);
 router.post('/', validateBody(createUserSchema), UserController.createUser);
 router.patch('/:id', validateBody(updateUserSchema), UserController.updateUser);
 router.patch('/:id/status', validateBody(updateUserStatusSchema), UserController.updateStatus);
+router.post('/:id/reset-password', UserController.resetPassword);
 
 export default router;

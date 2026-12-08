@@ -24,5 +24,6 @@ export function useDeadlineCalendar(month: string) {
     staleTime: 30000,
     refetchOnWindowFocus: true,
     refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 }

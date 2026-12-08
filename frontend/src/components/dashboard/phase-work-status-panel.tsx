@@ -23,18 +23,7 @@ export function PhaseWorkStatusPanel({ summary, allSummary, loading, hasError, r
   useEffect(() => {
     const element = chartRef.current;
     if (!hasChart || chartVisible || !element) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setChartVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) {
-        setChartVisible(true);
-        observer.disconnect();
-      }
-    }, { rootMargin: "200px" });
-    observer.observe(element);
-    return () => observer.disconnect();
+    setChartVisible(true);
   }, [hasChart, chartVisible]);
   const message = distribution ? null : loading ? translate("dashboardPage.loadingHealth")
     : hasError ? translate("dashboardPage.workStatusError") : translate("dashboardPage.workStatusUnavailable");
@@ -74,7 +63,11 @@ export function PhaseWorkStatusPanel({ summary, allSummary, loading, hasError, r
         <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-center" aria-live="polite">
           <p className="sr-only">{totalLabel}: {formatNumber(distribution.total)}</p>
           <div ref={chartRef} className="relative mx-auto h-48 w-full max-w-[240px]" aria-hidden="true">
-            {chartVisible && <WorkStatusChart data={data} />}
+            {chartVisible ? (
+              <WorkStatusChart data={data} />
+            ) : (
+              <div className="mx-auto mt-4 h-40 w-40 rounded-full border-[18px] border-muted" />
+            )}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-2xl font-semibold tabular-nums text-foreground">{formatNumber(distribution.total)}</span>
               <span className="max-w-[112px] text-center text-xs leading-tight text-muted-foreground">{totalLabel}</span>

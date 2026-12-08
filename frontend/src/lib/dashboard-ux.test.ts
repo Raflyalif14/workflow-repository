@@ -429,6 +429,18 @@ if (getDashboardProjectHealthLabel({ ...healthProjects[0], percentage: null }, "
   throw new Error("Unknown project progress must not be presented as confirmed healthy");
 }
 
+setActiveLanguage("id");
+if (getDashboardSnapshotTitle("HEAD_SA") !== "Ringkasan peninjauan" || getDashboardQueueTitle("SA") !== "Tugas ditugaskan") {
+  throw new Error("Dashboard section titles must localize to Indonesian");
+}
+if (getDashboardProjectHealthLabel(healthProjects[0], "HEAD_SA") !== "Sesuai jadwal") {
+  throw new Error("Active project health label must localize to Indonesian");
+}
+if (getDashboardProjectHealthLabel(healthProjects[1], "HEAD_SA") !== "1 milestone terlambat") {
+  throw new Error("Overdue project health label must localize to Indonesian");
+}
+setActiveLanguage("en");
+
 if (formatDashboardActivityLabel("MILESTONE_COMPLETED") !== "Milestone Completed" || /_/.test(formatDashboardActivityLabel("FUTURE_ACTIVITY"))) {
   throw new Error("Activity labels must not expose raw underscore action values");
 }

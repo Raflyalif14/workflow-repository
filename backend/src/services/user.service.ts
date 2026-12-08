@@ -7,9 +7,10 @@ import {
   validateInitialPassword,
   validateInternalEmailDomain,
 } from './auth.service';
-import { EmailService, InitialPasswordEmailInput } from './email.service';
+import { EmailService, InitialPasswordEmailInput, AdminResetPasswordEmailInput } from './email.service';
 import { CreateUserInput, ListUsersQuery, UpdateUserInput } from '../validators/user.validator';
 import { UserRole } from '../validators/auth.validator';
+import { invalidateAuthCacheByUserId } from '../middlewares/auth.middleware';
 
 type PublicUserRow = {
   id: string;
@@ -77,6 +78,110 @@ const compensate = async (operation: () => Promise<void>, context: string): Prom
     console.warn(`[UserService] ${context}`);
   }
 };
+
+export type AdminResetPasswordDependencies = {
+  findUserById: (userId: string) => Promise<(PublicUserRow & { preferred_language?: string | null }) | null>;
+  verifyEmailTransport?: () => Promise<unknown>;
+  updateAuthPassword: (userId: string, newPassword: string) => Promise<void>;
+  markMustChangePassword: (userId: string, sentAt: string) => Promise<void>;
+  invalidateAuthCache: (userId: string) => void;
+  sendAdminResetPasswordEmail: (input: AdminResetPasswordEmailInput) => Promise<unknown>;
+  recordAuditLog?: (entry: { actorUserId: string; targetUserId: string; targetEmail: string; emailSent: boolean }) => Promise<void>;
+  generatePassword?: () => string;
+  now?: () => string;
+};
+
+export async function resetUserPasswordByAdminWithDependencies(
+  targetUserId: string,
+  actorUserId: string,
+  deps: AdminResetPasswordDependencies
+) {
+  if (!targetUserId) throw new UserServiceError('User not found.', 404);
+  if (actorUserId && actorUserId === targetUserId) {
+    throw new UserServiceError('Cannot reset your own password here. Change your password in Settings.', 400);
+  }
+
+  const targetUser = await deps.findUserById(targetUserId);
+  if (!targetUser) {
+    throw new UserServiceError('User not found.', 404);
+  }
+
+  const recipientEmail = targetUser.email?.trim();
+  if (!recipientEmail) {
+    throw new UserServiceError('Target user does not have a valid email address.', 400);
+  }
+
+  if (deps.verifyEmailTransport) {
+    try {
+      await deps.verifyEmailTransport();
+    } catch {
+      console.error('[UserService] SMTP verification failed before admin password reset.');
+      throw new UserServiceError(
+        'Email server is unreachable or misconfigured. User password was not changed.',
+        502
+      );
+    }
+  }
+
+  const temporaryPassword = deps.generatePassword ? deps.generatePassword() : generateInitialPassword();
+  if (!Object.values(validateInitialPassword(temporaryPassword)).every(Boolean)) {
+    throw new UserServiceError('Generated temporary password did not meet the required policy.', 500);
+  }
+
+  try {
+    await deps.updateAuthPassword(targetUser.id, temporaryPassword);
+  } catch {
+    console.error('[UserService] Failed to update Auth password during admin reset.');
+    throw new UserServiceError('Failed to reset user password.', 500);
+  }
+
+  const sentAt = deps.now ? deps.now() : new Date().toISOString();
+  try {
+    await deps.markMustChangePassword(targetUser.id, sentAt);
+  } catch {
+    deps.invalidateAuthCache(targetUser.id);
+    console.error('[UserService] Failed to mark must_change_password after admin password reset.');
+    throw new UserServiceError('Failed to update user password reset status.', 500);
+  }
+
+  deps.invalidateAuthCache(targetUser.id);
+
+  const language: 'en' | 'id' = targetUser.preferred_language === 'id' ? 'id' : 'en';
+  try {
+    await deps.sendAdminResetPasswordEmail({
+      recipientEmail,
+      recipientName: targetUser.full_name || recipientEmail,
+      temporaryPassword,
+      language,
+    });
+  } catch {
+    console.error('[UserService] Failed to deliver temporary password email after admin reset.', {
+      targetUserId: targetUser.id,
+    });
+    if (deps.recordAuditLog) {
+      await compensate(
+        () => deps.recordAuditLog!({ actorUserId, targetUserId: targetUser.id, targetEmail: recipientEmail, emailSent: false }),
+        'Failed to record failed reset-password audit log.'
+      );
+    }
+    throw new UserServiceError(
+      'Password was reset, but sending the temporary password email failed. Check SMTP settings and retry.',
+      502
+    );
+  }
+
+  if (deps.recordAuditLog) {
+    await compensate(
+      () => deps.recordAuditLog!({ actorUserId, targetUserId: targetUser.id, targetEmail: recipientEmail, emailSent: true }),
+      'Failed to record admin reset-password audit log.'
+    );
+  }
+
+  return {
+    user: toUser({ ...targetUser, must_change_password: true }),
+    emailSent: true,
+  };
+}
 
 export async function createAdminUserWithDependencies(
   input: CreateUserInput,
@@ -254,6 +359,7 @@ export class UserService {
       console.error('[UserService] Failed to update user.');
       throw new UserServiceError('Failed to update user.', 500);
     }
+    invalidateAuthCacheByUserId(userId);
     return toUser(data as PublicUserRow);
   }
 
@@ -278,6 +384,50 @@ export class UserService {
       console.error('[UserService] Failed to update user status.');
       throw new UserServiceError('Failed to update user.', 500);
     }
+    invalidateAuthCacheByUserId(userId);
     return toUser(data as PublicUserRow);
+  }
+
+  static async resetUserPassword(targetUserId: string, actorUserId: string) {
+    return resetUserPasswordByAdminWithDependencies(targetUserId, actorUserId, {
+      findUserById: async (id) => {
+        const { data, error } = await supabaseAdmin
+          .from('users')
+          .select(`${userFields},preferred_language`)
+          .eq('id', id)
+          .maybeSingle();
+
+        if (error) {
+          console.error('[UserService] Failed to retrieve user for password reset.');
+          throw new UserServiceError('Failed to reset user password.', 500);
+        }
+        return (data as (PublicUserRow & { preferred_language?: string | null }) | null) || null;
+      },
+      verifyEmailTransport: () => EmailService.verifyTransport(),
+      updateAuthPassword: async (id, newPassword) => {
+        const { error } = await supabaseAdmin.auth.admin.updateUserById(id, { password: newPassword });
+        if (error) throw error;
+      },
+      markMustChangePassword: async (id, sentAt) => {
+        const { error } = await supabaseAdmin
+          .from('users')
+          .update({ must_change_password: true, initial_password_sent_at: sentAt })
+          .eq('id', id);
+        if (error) throw error;
+      },
+      invalidateAuthCache: (id) => invalidateAuthCacheByUserId(id),
+      sendAdminResetPasswordEmail: (emailInput) => EmailService.sendAdminResetPasswordEmail(emailInput),
+      recordAuditLog: async ({ actorUserId: actorId, targetUserId: targetId, targetEmail, emailSent }) => {
+        const { error } = await supabaseAdmin.from('activity_logs').insert({
+          project_id: null,
+          user_id: actorId || null,
+          action: emailSent ? 'USER_PASSWORD_RESET_BY_ADMIN' : 'USER_PASSWORD_RESET_EMAIL_FAILED',
+          description: emailSent
+            ? `Super Admin reset temporary password and sent email to ${targetEmail} (${targetId}).`
+            : `Super Admin reset temporary password for ${targetEmail} (${targetId}), but SMTP email delivery failed.`,
+        });
+        if (error) throw error;
+      },
+    });
   }
 }

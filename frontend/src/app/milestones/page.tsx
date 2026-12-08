@@ -185,7 +185,7 @@ export default function MilestonesPage() {
                 actionQueue={activeTab === "ACTION"}
               />
             )}
-            {!(activeTab==='PENDING_REVIEW'?pendingReviewsLoading||pendingReviewsError:isLoading||isError) && pagination.total > 0 && <ListPagination page={pagination.page} pages={pagination.pages} total={pagination.total} pageSize={LIST_PAGE_SIZE} onPageChange={page=>setListPage({tab:activeTab,page})}/>}
+            {!(activeTab==='PENDING_REVIEW'?pendingReviewsLoading||pendingReviewsError:isLoading||isError) && pagination.total > 0 && <ListPagination page={pagination.page} pages={pagination.pages} total={pagination.total} pageSize={LIST_PAGE_SIZE} onPageChange={page=>setListPage({tab:activeTab,page})} ariaLabel={translateI18n('milestonePage.pagination')}/>}
           </section>
         </>
       )}

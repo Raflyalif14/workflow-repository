@@ -269,18 +269,7 @@ export class DeadlineApprovalService {
     return this.review(approvalId, 'REJECTED', input.note, actor, context);
   }
 
-  private static async getReadData(milestoneId: string, actor: Actor) {
-    await this.ensureCanViewDeadlineApproval(milestoneId, actor);
-
-    const { data: approvals, error: approvalError } = await supabaseAdmin
-      .from('milestone_deadline_approvals')
-      .select('id, milestone_id, deadline_history_id, status, requested_by, reviewed_by, review_note, requested_at, reviewed_at')
-      .eq('milestone_id', milestoneId)
-      .order('requested_at', { ascending: false });
-
-    if (approvalError) throw new Error('Failed to retrieve deadline approval history.');
-    if (!approvals?.length) return { approvals: [], histories: [], users: [] };
-
+  private static async loadApprovalRelations(approvals: DeadlineApproval[]) {
     const historyIds = [...new Set(approvals.map((approval) => approval.deadline_history_id).filter(Boolean))];
     const userIds = [
       ...new Set(
@@ -308,10 +297,65 @@ export class DeadlineApprovalService {
     if (historyResult.error || userResult.error) throw new Error('Failed to retrieve deadline approval history.');
 
     return {
-      approvals: approvals as DeadlineApproval[],
       histories: (historyResult.data || []) as DeadlineHistoryRow[],
       users: (userResult.data || []) as UserSummaryRow[],
     };
+  }
+
+  private static async getReadData(milestoneId: string, actor: Actor) {
+    await this.ensureCanViewDeadlineApproval(milestoneId, actor);
+
+    const { data: approvals, error: approvalError } = await supabaseAdmin
+      .from('milestone_deadline_approvals')
+      .select('id, milestone_id, deadline_history_id, status, requested_by, reviewed_by, review_note, requested_at, reviewed_at')
+      .eq('milestone_id', milestoneId)
+      .order('requested_at', { ascending: false });
+
+    if (approvalError) throw new Error('Failed to retrieve deadline approval history.');
+    if (!approvals?.length) return { approvals: [], histories: [], users: [] };
+
+    const relations = await this.loadApprovalRelations(approvals as DeadlineApproval[]);
+
+    return {
+      approvals: approvals as DeadlineApproval[],
+      histories: relations.histories,
+      users: relations.users,
+    };
+  }
+
+  static async getBatchCurrentApprovals(milestoneIds: string[]) {
+    const result = new Map<string, ReturnType<typeof buildDeadlineApprovalReadItem>>();
+    if (!milestoneIds.length) return result;
+
+    const { data: approvals, error: approvalError } = await supabaseAdmin
+      .from('milestone_deadline_approvals')
+      .select('id, milestone_id, deadline_history_id, status, requested_by, reviewed_by, review_note, requested_at, reviewed_at')
+      .in('milestone_id', milestoneIds)
+      .order('requested_at', { ascending: false });
+
+    if (approvalError) throw new Error('Failed to retrieve deadline approval history.');
+    if (!approvals?.length) return result;
+
+    const latestByMilestone = new Map<string, DeadlineApproval>();
+    for (const approval of approvals as DeadlineApproval[]) {
+      if (!latestByMilestone.has(approval.milestone_id)) {
+        latestByMilestone.set(approval.milestone_id, approval);
+      }
+    }
+
+    const latestApprovals = Array.from(latestByMilestone.values());
+    const relations = await this.loadApprovalRelations(latestApprovals);
+    const userMap = new Map(relations.users.map((user) => [user.id, user]));
+    const historyMap = new Map(relations.histories.map((history) => [history.id, history]));
+
+    for (const approval of latestApprovals) {
+      result.set(
+        approval.milestone_id,
+        buildDeadlineApprovalReadItem(approval, historyMap.get(approval.deadline_history_id) || null, userMap)
+      );
+    }
+
+    return result;
   }
 
   static async getCurrentApproval(milestoneId: string, actor: Actor) {

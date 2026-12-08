@@ -6,6 +6,7 @@ import * as auth from "../components/auth/auth-provider";
 import { AccountProfileCard, getUserInitials } from "../components/settings/account-profile-card";
 import { ChangePasswordCard } from "../components/settings/change-password-card";
 import { UserAccountMenu } from "../components/auth/user-account-menu";
+import { LanguageSwitcher } from "../components/language-switcher";
 import { User } from "../types/user";
 
 const mockUser: User = {
@@ -69,6 +70,14 @@ console.log("Test 1: getUserInitials passed");
   assert.ok(markup.includes("Solution Architect Test"), "Shows user name");
   assert.ok(markup.includes("user-menu-trigger"), "Has trigger button");
   console.log("Test 4: UserAccountMenu rendering passed");
+}
+
+// Test 5: LanguageSwitcher select accessibility attributes
+{
+  const markup = renderToStaticMarkup(<LanguageSwitcher />);
+  assert.ok(/<select[^>]+id="[^"]+"[^>]+name="language"/.test(markup) || /<select[^>]+name="language"/.test(markup), "LanguageSwitcher select must include id and name attributes");
+  assert.ok(/id="[^"]+"/.test(markup), "LanguageSwitcher select must have a unique id attribute");
+  console.log("Test 5: LanguageSwitcher attributes passed");
 }
 
 console.log("All account settings UI tests passed.");

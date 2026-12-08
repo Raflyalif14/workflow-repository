@@ -8,6 +8,12 @@ const router = Router();
 
 router.use(authenticateUser);
 
+router.get(
+  '/holidays',
+  requireRoles(['SUPER_ADMIN', 'SALES', 'HEAD_SA', 'SA']),
+  DeadlineController.listHolidays
+);
+
 router.post(
   '/calculate',
   requireRoles(['SUPER_ADMIN', 'SALES', 'HEAD_SA', 'SA']),

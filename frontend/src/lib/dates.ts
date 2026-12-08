@@ -46,3 +46,43 @@ export function formatMilestoneDate(value?: string | null): string {
     timeZone: "UTC",
   });
 }
+
+export type TimelineStartDateIssue = "WEEKEND" | "HOLIDAY" | null;
+
+export function isWeekendDateOnly(date?: string | null): boolean {
+  if (!date) return false;
+  const match = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return false;
+  }
+  const utcDay = parsed.getUTCDay();
+  return utcDay === 0 || utcDay === 6;
+}
+
+export function isHolidayDateOnly(
+  date: string | null | undefined,
+  holidays?: ReadonlySet<string> | readonly string[] | null
+): boolean {
+  if (!date || !holidays) return false;
+  const normalized = date.slice(0, 10);
+  return "has" in holidays ? holidays.has(normalized) : holidays.includes(normalized);
+}
+
+export function validateTimelineStartDate(
+  startDate?: string | null,
+  holidays?: ReadonlySet<string> | readonly string[] | null
+): TimelineStartDateIssue {
+  if (!startDate) return null;
+  if (isWeekendDateOnly(startDate)) return "WEEKEND";
+  if (isHolidayDateOnly(startDate, holidays)) return "HOLIDAY";
+  return null;
+}

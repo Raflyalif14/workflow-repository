@@ -162,6 +162,24 @@ async function run(){
   await fixture(async s=>{const legacy=await prepareProjectCreationPlan(input);assert(legacy.milestones.every((m:any)=>m.status==='CREATED'));
     s.mode='LEGACY';s.scenarioName='Assessment';const plan=await prepareProjectCreationPlan(input);assert.equal(plan.milestones[0].status,'COMPLETED');assert.equal(plan.milestones[1].status,'IN_PROGRESS');
   });
+  await fixture(async s=>{s.scenarioName='Pra-Tender';
+    const praPlan=await prepareProjectCreationPlan({
+      ...input,
+      selectedDocumentKeys:['proposal_deck_solusi','kak_rfp','rab','spesifikasi_teknis','analisa_kebutuhan','operational_requirement'],
+    });
+    assert.deepEqual(
+      praPlan.milestones.map((m:any)=>[m.document_key,m.name,m.step_order]),
+      [
+        ['proposal_deck_solusi','Proposal / Solution Deck',1],
+        ['kak_rfp','KAK / RFP',2],
+        ['rab','RAB',3],
+        ['spesifikasi_teknis','Spesifikasi Teknis',4],
+        ['analisa_kebutuhan','Analisa Kebutuhan',5],
+        ['operational_requirement','Operational Requirement',6],
+      ],
+      'Pra-Tender creation emits 1 milestone per selected output ordered by canonical sort_order without Tender Process'
+    );
+  });
   await fixture(async s=>{s.scenarioName='On Submission Tender';const definitions=getScenarioDocuments('ON_SUBMISSION_TENDER');
     const keys=[...new Set(definitions.map(d=>d.stageKey))];
     s.stages=keys.map((k,i)=>({id:randomUUID(),name:k,description:null,step_order:i+1,stage_key:k,default_role:'SA'}));

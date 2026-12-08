@@ -6,6 +6,7 @@ import { listUsersQuerySchema } from '../validators/user.validator';
 import { getRouteParam } from '../utils/request.util';
 import { AssignmentPhase5Service } from '../services/assignment-phase5.service';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
+import { z } from 'zod';
 
 const sendUserError = (res: Response, error: unknown, fallback: string): void => {
   if (error instanceof ZodError) {
@@ -69,5 +70,23 @@ export class UserController {
     }
     try { sendSuccess(res, 'User status updated successfully', await UserService.updateStatus(targetUserId, req.body.isActive)); }
     catch (error) { sendUserError(res, error, 'Failed to update user status.'); }
+  }
+  static async resetPassword(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const targetUserId = getRouteParam(req, 'id');
+    if (!z.string().uuid().safeParse(targetUserId).success) {
+      sendError(res, 'Invalid user ID.', null, 400);
+      return;
+    }
+    const currentUserId = req.user?.userId || req.user?.id || '';
+    if (currentUserId && currentUserId === targetUserId) {
+      sendError(res, 'Cannot reset your own password here. Change your password in Settings.', null, 400);
+      return;
+    }
+    try {
+      const result = await UserService.resetUserPassword(targetUserId, currentUserId);
+      sendSuccess(res, 'Temporary password has been sent to the user email.', result);
+    } catch (error) {
+      sendUserError(res, error, 'Failed to reset user password.');
+    }
   }
 }

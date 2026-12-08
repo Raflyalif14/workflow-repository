@@ -6,6 +6,8 @@ import {
 } from './workflow-progression.service';
 import { ProjectOutcomeInput } from '../validators/project-management.validator';
 import { getProjectMandatoryDocumentKeys, getProjectDocumentDefinitions, resolveScenarioKey } from '../constants/scenarios';
+import { DeadlineService } from './deadline.service';
+import { DeadlineApprovalService } from './deadline-approval.service';
 
 type Actor = { userId: string; role: string; fullName: string };
 type MilestoneInput = {
@@ -23,7 +25,7 @@ export type ScenarioWorkflowConfiguration = {
   workflow_version: number;
 };
 type SupportedWorkflowInitializationMode = 'LEGACY' | 'OPERATIONAL_V2';
-export const selectMilestones = 'id, project_id, phase_id, workflow_stage_id, name, description, step_order, status, pic_id, start_date, duration_working_days, due_date, completed_at, pic:users!project_milestones_pic_id_fkey(id,full_name,email,role), workflow_stage:workflow_stages!project_milestones_workflow_stage_id_fkey(id,default_role,stage_key), created_at, updated_at';
+export const selectMilestones = 'id, project_id, phase_id, workflow_stage_id, name, description, step_order, status, pic_id, started_at, start_date, duration_working_days, due_date, completed_at, pic:users!project_milestones_pic_id_fkey(id,full_name,email,role), workflow_stage:workflow_stages!project_milestones_workflow_stage_id_fkey(id,default_role,stage_key), created_at, updated_at';
 export const INITIAL_MILESTONE_STATUS = 'CREATED' as const;
 
 export class MilestoneInitializationError extends Error {
@@ -105,7 +107,19 @@ export class MilestoneService {
     await this.getProject(projectId, actor);
     const { data, error } = await supabaseAdmin.from('project_milestones').select(selectMilestones).eq('project_id', projectId).order('step_order', { ascending: true });
     if (error) throw new Error(error.message);
-    return data || [];
+    const rows = data || [];
+    if (!rows.length) return [];
+
+    const [deadlineStatusMap, currentApprovalMap] = await Promise.all([
+      DeadlineService.getBatchMilestoneDeadlineStatuses(rows),
+      DeadlineApprovalService.getBatchCurrentApprovals(rows.map((row) => row.id)),
+    ]);
+
+    return rows.map((row) => ({
+      ...row,
+      deadline_approval: currentApprovalMap.get(row.id) ?? null,
+      deadline_status_info: deadlineStatusMap.get(row.id) ?? null,
+    }));
   }
 
   static async progress(projectId: string, actor: Actor) {

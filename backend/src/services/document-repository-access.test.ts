@@ -21,7 +21,7 @@ users.push({ id:'owner', full_name:'Owner', role:'SALES', is_active:true },
   { id:'pic', full_name:'PIC', role:'SA', is_active:true },
   { id:'inactive', full_name:'Inactive', role:'SA', is_active:false });
 const actor = (id: string) => ({ userId:id, role:users.find(u => u.id === id)?.role ?? 'UNKNOWN', fullName:'Fixture' });
-const projects: Row[] = [{ id:'p', name:'PRIVATE_PROJECT', customer:'PRIVATE_CUSTOMER',sales_id:'owner',pic_id:'pic',status:'ACTIVE',is_postponed:false }];
+const projects: Row[] = [{ id:'p', name:'Crisan Shared Project', customer:'PT Crisan',sales_id:'owner',pic_id:'pic',status:'ACTIVE',is_postponed:false }];
 const docs: Row[] = [{ id:'d',project_id:'p',title:'Official result',category:'MOM',status:'APPROVED',created_at:stamp,updated_at:stamp },
   { id:'hidden',project_id:'p',title:'PRIVATE_DRAFT',category:'OTHER',status:'SUBMITTED',created_at:stamp,updated_at:stamp }];
 const docVersions: Row[] = [{ id:'dv',document_id:'d',version_number:2,file_name:'official.pdf',file_size:3,mime_type:'application/pdf',
@@ -138,9 +138,13 @@ async function main() {
     const detail = await DocumentService.getDocumentById('d',actor('reader-0'));
     assert.equal(detail.canReadProject,false); assert.equal(detail.canManageAccess,false); assert.equal(detail.canUploadVersion,false);
     assert.equal(detail.versions.length,1); assert.equal(detail.versions[0].id,'dv');
+    assert.equal(detail.project?.id,'p');
+    assert.equal(detail.project?.name,'Crisan Shared Project');
+    assert.equal(detail.project?.clientName,'PT Crisan');
     assert(!JSON.stringify(detail).includes('PRIVATE_'));
-    for(const field of ['project','milestone','comments','_count']) assert(!(field in detail));
-    assert(!reads.some(r => ['projects','users','document_comments','document_version_approvals'].includes(r.table)), 'Sharing detail never queries private context');
+    for(const field of ['milestone','comments','_count']) assert(!(field in detail));
+    assert(reads.filter(r => r.table === 'projects').every(r => r.fields === 'id,name,customer'), 'Shared detail only queries safe project header fields');
+    assert(!reads.some(r => ['users','document_comments','document_version_approvals'].includes(r.table)), 'Sharing detail never queries private context');
     await DocumentService.getDownloadUrl('dv',actor('reader-0'));
     const signedBefore = signed.length;
     await assert.rejects(() => DocumentService.getDownloadUrl('old',actor('reader-0')));
@@ -154,7 +158,7 @@ async function main() {
     assert.equal((await OutputDocumentService.listAccessibleFiles(actor('reader-1'))).length,2,'Later approval follows the project setting without per-output writes');
     refs.pop();files.pop();outputs[1].status='IN_REVIEW';snapshots[2].status='IN_REVIEW';
 
-    assert.equal(list[0].projectName,''); assert.equal(list[0].milestoneId,''); assert(!JSON.stringify(list).includes('PRIVATE_'));
+    assert.equal(list[0].projectName,'Crisan Shared Project'); assert.equal(list[0].customer,'PT Crisan'); assert.equal(list[0].milestoneId,''); assert(!JSON.stringify(list).includes('PRIVATE_'));
     assert(!JSON.stringify(list).includes('uploadedBy')); assert(!JSON.stringify(list).includes('fixture/'));
     await OutputDocumentService.getFileDownloadUrl('p','proposal_teknis','f2',actor('reader-1'),'ov');
     for(const [file,version] of [['oldf','previous'],['oldf','ov'],['f1','workv']]) {

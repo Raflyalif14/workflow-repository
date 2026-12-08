@@ -13,6 +13,7 @@ import {
 } from '../utils/storage.util';
 import { CreateProjectManagementInput, ProjectOutcomeInput, ProjectQuery, UpdateProjectManagementInput, PROJECT_DELIVERY_COMPLETED_STATUSES } from '../validators/project-management.validator';
 import { MilestoneService, resolveWorkflowInitializationMode } from './milestone.service';
+import { EmailNotificationService } from './email-notification.service';
 import { applyProjectAccessScope, canAccessProject } from './project-access.service';
 import { RequestTiming, timeOperation } from '../utils/request-timing';
 
@@ -139,7 +140,8 @@ async function withActivity(project: any) {
     .from('activity_logs')
     .select('id,user_id,action,description,created_at')
     .eq('project_id', project.id)
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .limit(100);
   request = request.neq('action', 'DOCUMENT_ACCESS_CHANGED');
   const { data: logs, error } = await request;
   if (error) throw new Error('Failed to retrieve project activities.');
@@ -167,24 +169,38 @@ export function assertProjectOutcomeCanBeRecorded(project: ProjectOutcomeState, 
   }
 }
 
+const applyProjectListFilters = (req: any, query: ProjectQuery, actor: Actor) => {
+  let filtered = applyProjectAccessScope(req, actor);
+  if (!['SALES', 'SA'].includes(actor.role) && query.sales_id) filtered = filtered.eq('sales_id', query.sales_id);
+  if (query.scenario_id) {
+    filtered = filtered.or(`current_scenario_id.eq.${query.scenario_id},and(current_scenario_id.is.null,scenario_id.eq.${query.scenario_id})`);
+  }
+  if (query.status) filtered = filtered.eq('status', query.status);
+  if (query.status_group === 'DELIVERY_COMPLETED') filtered = filtered.in('status', [...PROJECT_DELIVERY_COMPLETED_STATUSES]);
+  if (query.search) filtered = filtered.or(`name.ilike.%${query.search}%,customer.ilike.%${query.search}%`);
+  return filtered;
+};
+
 export class ProjectManagementService {
   static async list(query: ProjectQuery, actor: Actor, trace?: RequestTiming) {
     const page = query.page;
     const limit = query.limit;
-    let request: any = supabaseAdmin.from('projects').select(projectSelect, { count: 'exact' }).range((page - 1) * limit, page * limit - 1).order('created_at', { ascending: false });
-    request = applyProjectAccessScope(request, actor);
-    if (!['SALES', 'SA'].includes(actor.role) && query.sales_id) request = request.eq('sales_id', query.sales_id);
-    if (query.scenario_id) {
-      request = request.or(`current_scenario_id.eq.${query.scenario_id},and(current_scenario_id.is.null,scenario_id.eq.${query.scenario_id})`);
-    }
-    if (query.status) request = request.eq('status', query.status);
-    if (query.status_group === 'DELIVERY_COMPLETED') request = request.in('status', [...PROJECT_DELIVERY_COMPLETED_STATUSES]);
-    if (query.search) request = request.or(`name.ilike.%${query.search}%,customer.ilike.%${query.search}%`);
+    const request = applyProjectListFilters(
+      supabaseAdmin.from('projects').select(projectSelect, { count: 'exact' }).range((page - 1) * limit, page * limit - 1).order('created_at', { ascending: false }),
+      query,
+      actor
+    );
     const { data, error, count } = await timeOperation(trace, 'projects.list.rows', () => request);
     if (error) throw new Error(error.message);
     const total = count || 0;
     const projects = (data || []).map(mapProject);
     const projectIds = projects.map((p: any) => p.id);
+
+    const statusRowsPromise = total > limit
+      ? timeOperation(trace, 'projects.list.status_counts', () =>
+          applyProjectListFilters(supabaseAdmin.from('projects').select('status'), query, actor)
+        )
+      : Promise.resolve({ data: null });
 
     if (projectIds.length > 0) {
       const [{ data: milestonesData }, { data: outputsData }] = await timeOperation(trace, 'projects.list.milestones_and_outputs', () => Promise.all([
@@ -272,22 +288,11 @@ export class ProjectManagementService {
     let planningCount = projects.filter((item: any) => item.status === 'DRAFT').length;
     let completedCount = projects.filter((item: any) => PROJECT_DELIVERY_COMPLETED_STATUSES.includes(item.status)).length;
 
-    if (total > limit) {
-      let statusReq: any = supabaseAdmin.from('projects').select('status');
-      statusReq = applyProjectAccessScope(statusReq, actor);
-      if (!['SALES', 'SA'].includes(actor.role) && query.sales_id) statusReq = statusReq.eq('sales_id', query.sales_id);
-      if (query.scenario_id) {
-        statusReq = statusReq.or(`current_scenario_id.eq.${query.scenario_id},and(current_scenario_id.is.null,scenario_id.eq.${query.scenario_id})`);
-      }
-      if (query.status) statusReq = statusReq.eq('status', query.status);
-      if (query.status_group === 'DELIVERY_COMPLETED') statusReq = statusReq.in('status', [...PROJECT_DELIVERY_COMPLETED_STATUSES]);
-      if (query.search) statusReq = statusReq.or(`name.ilike.%${query.search}%,customer.ilike.%${query.search}%`);
-      const { data: statusRows } = await timeOperation(trace, 'projects.list.status_counts', () => statusReq);
-      if (statusRows) {
-        activeCount = statusRows.filter((item: any) => item.status === 'ACTIVE').length;
-        planningCount = statusRows.filter((item: any) => item.status === 'DRAFT').length;
-        completedCount = statusRows.filter((item: any) => PROJECT_DELIVERY_COMPLETED_STATUSES.includes(item.status)).length;
-      }
+    const { data: statusRows } = await statusRowsPromise;
+    if (statusRows) {
+      activeCount = statusRows.filter((item: any) => item.status === 'ACTIVE').length;
+      planningCount = statusRows.filter((item: any) => item.status === 'DRAFT').length;
+      completedCount = statusRows.filter((item: any) => PROJECT_DELIVERY_COMPLETED_STATUSES.includes(item.status)).length;
     }
 
     return {
@@ -385,7 +390,20 @@ export class ProjectManagementService {
     const existing = await this.get(id, actor);
     if (actor.role !== 'SALES' || existing.sales_id !== actor.userId) throw new Error('Forbidden');
 
-    await mutateBusiness(id, actor.userId, 'OUTCOME', input, context);
+    const result = await mutateBusiness(id, actor.userId, 'OUTCOME', input, context);
+    if (!result?._businessReplayed) {
+      void EmailNotificationService.dispatchProjectOutcomeEmails({
+        projectId: id,
+        projectName: existing.name,
+        picId: existing.pic?.id || null,
+        salesId: existing.sales_id || null,
+        actorUserId: actor.userId,
+        actorName: actor.fullName,
+        outcome: input.outcome,
+        finalContractValue: input.outcome === 'WON' ? input.final_contract_value : null,
+        lossReason: input.outcome === 'LOST' ? input.loss_reason : null,
+      });
+    }
     return this.get(id, actor, { includeActivity: false });
   }
 }

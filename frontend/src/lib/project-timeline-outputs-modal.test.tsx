@@ -45,6 +45,7 @@ async function run() {
     outputDocs: outputHooks.useOutputDocuments,
     updateChecklist: outputHooks.useUpdateOutputChecklist,
     saveTimeline: projectHooks.useSaveProjectTimeline,
+    activeHolidays: projectHooks.useActiveHolidays,
     document: (globalThis as any).document,
   };
   (globalThis as any).document = {
@@ -165,6 +166,10 @@ async function run() {
     isPending: false,
     mutateAsync: async () => ({}),
     prepare: () => {},
+  });
+  (projectHooks as any).useActiveHolidays = () => ({
+    data: [],
+    isLoading: false,
   });
   (outputHooks as any).useOutputDocuments = () => ({
     isLoading: false,
@@ -313,6 +318,7 @@ async function run() {
     (outputHooks as any).useOutputDocuments = originals.outputDocs;
     (outputHooks as any).useUpdateOutputChecklist = originals.updateChecklist;
     (projectHooks as any).useSaveProjectTimeline = originals.saveTimeline;
+    (projectHooks as any).useActiveHolidays = originals.activeHolidays;
     (globalThis as any).document = originals.document;
     setActiveLanguage("en");
   }

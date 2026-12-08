@@ -26,7 +26,11 @@ const recoveryTimers = new Map<ReturnType<typeof setTimeout>, () => void>();
   originalClearTimeout(timer);
 };
 const originalActivity = activity.startSessionActivity;
-(activity as any).startSessionActivity = () => () => {};
+let latestActivityOptions: Parameters<typeof activity.startSessionActivity>[0] | null = null;
+(activity as any).startSessionActivity = (opts: Parameters<typeof activity.startSessionActivity>[0]) => {
+  latestActivityOptions = opts;
+  return () => {};
+};
 const originalVerify = profiles.loadVerifiedProfileWithRetry;
 (profiles as any).loadVerifiedProfileWithRetry = (session: any, current: () => boolean) => originalVerify(session, current, async () => {});
 const redirects: string[] = []; let cacheClears = 0;
@@ -124,14 +128,29 @@ async function run() {
     const delayed=deferred<Response>(); globalThis.fetch=(async () => delayed.promise) as typeof fetch;
     const oldProfile=tree.props.value.retryProfile();
     const token = getAuthSession()!.accessToken;
-    // Local logout invalidates immediately, before remote sign-out completes.
+    redirects.length = 0;
+    // Local manual logout invalidates immediately and navigates to /login without ?next=... even while pathname is still protected.
     const loggingOut=tree.props.value.logout(); assert.equal(getAuthSession(),null);
     globalThis.fetch=(async () => response(200,{ accessToken:'other-token',refreshToken:'other-refresh',user:{ id:'user-b',role:'HEAD_SA',is_active:true } })) as typeof fetch;
-    const afterLogout=render(); await afterLogout.props.value.login({ email:'local@test.invalid',password:'local-password' });
+    const afterLogout=render();
+    assert.deepEqual(redirects, ['/login'], 'Manual logout must redirect cleanly to /login without ?next=');
+    await afterLogout.props.value.login({ email:'local@test.invalid',password:'local-password' });
     delayed.resolve(response(200,{ id:'user-a',role:'SA',is_active:true })); await Promise.all([oldProfile,loggingOut]);
     tree=render(); assert.equal(tree.props.value.user.id,'user-b'); assert.equal(getAuthSession()?.accessToken,'other-token'); assert.notEqual(token,'other-token');
     assert.equal(tree.props.value.profileError,null); assert.equal(recoveryTimers.size,0,'An old account request cannot schedule retries for the new account');
     assert(cacheClears>=2);
+    // Automatic idle session expiry preserves ?next=<protected-path>
+    redirects.length = 0;
+    assert(latestActivityOptions, 'Active authenticated user registers session activity');
+    latestActivityOptions!.onExpired();
+    await tick();
+    render();
+    assert(redirects.some(path => path === '/login?next=%2Fprojects%2Ftest'), 'Automatic session expiration must preserve ?next=');
+    assert(!redirects.includes('/login'), 'Automatic session expiration must keep ?next=');
+    setAuthTokens({ accessToken:'other-token',refreshToken:'other-refresh' });
+    globalThis.fetch=(async () => response(200,{id:'user-b',role:'HEAD_SA',is_active:true})) as typeof fetch;
+    await tree.props.value.retryProfile(); tree=render();
+    redirects.length = 0;
     globalThis.fetch=(async () => response(401,undefined,'AUTH_ACCOUNT_INACTIVE')) as typeof fetch;
     await tree.props.value.retryProfile(); tree=render(); assert.equal(tree.props.value.user,null); assert.equal(getAuthSession(),null); assert.notEqual(tree.props.children,child);
     setAuthTokens({ accessToken:'expired-access',refreshToken:'expired-refresh' });
@@ -141,7 +160,7 @@ async function run() {
     await tree.props.value.retryProfile(); tree=render();
     assert.equal(getAuthSession(),null,'Expired refresh credentials must still clear the session');
     assert.equal(tree.props.value.user,null); assert.equal(recoveryTimers.size,0);
-    assert(redirects.some(path => path.startsWith('/login?next=')),'Invalid sessions return to login');
+    assert(redirects.some(path => path.startsWith('/login?next=')),'Invalid sessions return to login with ?next=');
     console.log('AuthProvider: connection recovery, session/cache preservation, forbidden/expired logout, protected content and account-switch race passed.');
   } finally {
     (activity as any).startSessionActivity=originalActivity;

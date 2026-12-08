@@ -26,7 +26,7 @@ async function run() {
   let user: any = { id: actor, isActive: true }, starts = 0, photos = 0, submissions = 0, enrollment = true, signedIn = 0, removals = 0;
   let delayStart: ((v: any) => void) | null = null, startSignal: AbortSignal | null = null;
   let delayCapture: ((v: Blob) => void) | null = null;
-  let accountMode = false, emptyBrowser = false, accountRequests = 0, capabilityFailure = false;
+  let accountMode = false, emptyBrowser = false, accountRequests = 0, capabilityFailure = false, capabilityFailuresRemaining = 0, capabilityCalls = 0;
   let singleGlance = false, scans = 0, scanError = '', scanSignal: AbortSignal | null = null, delayScan: ((v: Blob[]) => void) | null = null;
   let now = 0, timerId = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
@@ -57,7 +57,11 @@ async function run() {
   const challenge = (action: string) => ({ id: crypto.randomUUID(), nonce: 'fixture-nonce', deviceId: stored.id, action, direction: 'left', expiresAt: new Date(Date.now()+90000).toISOString() });
   (api as any).apiClient = async (path: string, options: any = {}) => {
     if (path.endsWith('/capabilities')) {
-      if (capabilityFailure) throw Error('FACE_AUTH_UNAVAILABLE');
+      capabilityCalls++;
+      if (capabilityFailure || capabilityFailuresRemaining > 0) {
+        if (capabilityFailuresRemaining > 0) capabilityFailuresRemaining--;
+        throw Error('FACE_AUTH_UNAVAILABLE');
+      }
       return { enabled: true, singleGlance, accountLogin: accountMode, faceIdentify: accountMode };
     }
     if (path.endsWith('/device/remove') || path.endsWith('/devices/remove-all')) {
@@ -166,9 +170,22 @@ async function run() {
     await advance(2000); clearStoredAuth(); await advance(5000); assert.equal(photos,beforeLogout, 'Logout prevents capture even before React effect cleanup');
     assert(button('faceLogin.signIn'), 'Clearing the session during a failed password login must restore camera sign-in');
     await startLogin(); click('common.cancel'); await flush();
-    // A capability request failure must remain visible and recover without refreshing the page.
-    capabilityFailure = true; await reset();
-    assert(find(render(), n => n.props?.children === 'faceLogin.FACE_AUTH_UNAVAILABLE'));
+    // A brief initial capability failure retries automatically without surfacing an error.
+    capabilityCalls = 0; capabilityFailuresRemaining = 1; await reset();
+    assert.equal(capabilityCalls, 1);
+    await advance(600);
+    assert.equal(capabilityCalls, 2);
+    assert(button('faceLogin.signIn'));
+    assert(!find(render(), n => n.props?.role === 'alert'));
+    // A persistent capability failure after retries renders a neutral status notice (not destructive alert) and recovers without refreshing.
+    capabilityCalls = 0; capabilityFailure = true; await reset();
+    await advance(600); await advance(1200);
+    assert.equal(capabilityCalls, 3);
+    const unavailableBanner = find(render(), n => n.props?.role === 'status' && find(n, c => c.props?.children === 'faceLogin.statusUnavailableHelp'));
+    assert(unavailableBanner, 'Unavailable status must render calmly with role="status"');
+    assert(!find(render(), n => n.props?.role === 'alert'));
+    assert(!find(render(), n => typeof n.props?.className === 'string' && n.props.className.includes('text-destructive')));
+    assert(!find(render(), n => n.props?.children === 'faceLogin.FACE_PROCESS_FAILED'));
     assert(button('faceLogin.retryStatus'));
     capabilityFailure = false; click('faceLogin.retryStatus'); await flush();
     assert(button('faceLogin.signIn'));

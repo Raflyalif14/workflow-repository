@@ -11,12 +11,32 @@ import { AlertCircle, ArrowRight, Calendar, CalendarDays, CheckCircle2, Clock, P
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useSaveProjectTimeline } from "@/hooks/use-projects";
+import { useActiveHolidays, useSaveProjectTimeline } from "@/hooks/use-projects";
 import { useOutputDocuments } from "@/hooks/use-output-documents";
+import { ApiError } from "@/lib/api-client";
+import { validateTimelineStartDate } from "@/lib/dates";
 import {
   resolveTimelineWorkflowMode,
 } from "@/lib/workflow-ux-helpers";
 import { Project, ProjectMilestonePhase4, ProjectPlanApprovalStatus } from "@/types/project";
+
+type TimelineRowIssue = "MISSING" | "WEEKEND" | "HOLIDAY" | null;
+
+const getTimelineRowIssue = (
+  row: TimelineDraftRow,
+  holidays: ReadonlySet<string>
+): TimelineRowIssue => {
+  const startDateIssue = validateTimelineStartDate(row.startDate, holidays);
+  if (startDateIssue) return startDateIssue;
+  if (
+    !row.startDate ||
+    !Number.isInteger(Number(row.durationWorkingDays)) ||
+    Number(row.durationWorkingDays) <= 0
+  ) {
+    return "MISSING";
+  }
+  return null;
+};
 
 export function ProjectTimelineEditor({
   projectId,
@@ -46,6 +66,11 @@ export function ProjectTimelineEditor({
   useLanguage();
   const workflowMode = resolveTimelineWorkflowMode(workflowModel, workflowVersion);
   const saveTimeline = useSaveProjectTimeline(projectId);
+  const activeHolidaysQuery = useActiveHolidays(canEdit);
+  const activeHolidaySet = useMemo(
+    () => new Set(activeHolidaysQuery?.data || []),
+    [activeHolidaysQuery?.data]
+  );
   const output = useOutputDocuments(projectId);
   const outputDocs = useMemo(() => output.data?.documents || [], [output.data?.documents]);
   const [rows, setRows] = useState<TimelineDraftRow[]>(() =>
@@ -85,13 +110,8 @@ export function ProjectTimelineEditor({
 
   const invalidRows = useMemo(
     () =>
-      rows.filter(
-        (row) =>
-          !row.startDate ||
-          !Number.isInteger(Number(row.durationWorkingDays)) ||
-          Number(row.durationWorkingDays) <= 0
-      ),
-    [rows]
+      rows.filter((row) => getTimelineRowIssue(row, activeHolidaySet) !== null),
+    [rows, activeHolidaySet]
   );
 
   const isValid = rows.length > 0 && invalidRows.length === 0 && !output.isError && !output.isLoading;
@@ -124,9 +144,17 @@ export function ProjectTimelineEditor({
 
   const save = async () => {
     if (!isValid) {
-      const missingNames = invalidRows.map((r) => r.name).join(", ");
-      setMissingNames(missingNames);
-      setError("projectAction.timelineIncomplete");
+      const hasWorkingDayIssue = invalidRows.some((row) => {
+        const issue = getTimelineRowIssue(row, activeHolidaySet);
+        return issue === "WEEKEND" || issue === "HOLIDAY";
+      });
+      const invalidNames = invalidRows.map((r) => r.name).join(", ");
+      setMissingNames(invalidNames);
+      setError(
+        hasWorkingDayIssue
+          ? "projectAction.timelineWorkingDaysInvalid"
+          : "projectAction.timelineIncomplete"
+      );
       return;
     }
 
@@ -143,7 +171,17 @@ export function ProjectTimelineEditor({
       setMessage("projectAction.timelineSaved");
       setDirty(false);
     } catch (saveError) {
-      setError("projectAction.timelineSaveFailed");
+      if (saveError instanceof ApiError && saveError.status < 500) {
+        if (/holiday/i.test(saveError.message)) {
+          setError("projectAction.startDateHoliday");
+        } else if (/working day/i.test(saveError.message)) {
+          setError("projectAction.startDateWeekend");
+        } else {
+          setError("projectAction.timelineSaveFailed");
+        }
+      } else {
+        setError("projectAction.timelineSaveFailed");
+      }
       throw saveError;
     }
   };
@@ -261,10 +299,15 @@ export function ProjectTimelineEditor({
               <span>{translateI18n("copy.calculatedDue")}</span>
             </div>
             {rows.map((row) => {
-              const isRowIncomplete =
-                !row.startDate ||
-                !Number.isInteger(Number(row.durationWorkingDays)) ||
-                Number(row.durationWorkingDays) <= 0;
+              const rowIssue = getTimelineRowIssue(row, activeHolidaySet);
+              const isRowInvalid = rowIssue !== null;
+              const isStartDateInvalid = rowIssue === "WEEKEND" || rowIssue === "HOLIDAY";
+              const rowIssueMessageKey =
+                rowIssue === "WEEKEND"
+                  ? "projectAction.startDateWeekend"
+                  : rowIssue === "HOLIDAY"
+                  ? "projectAction.startDateHoliday"
+                  : "copy.missingTimeline";
               const changed =
                 row.startDate !== row.savedStartDate ||
                 row.durationWorkingDays !== row.savedDurationWorkingDays;
@@ -273,7 +316,7 @@ export function ProjectTimelineEditor({
                 <div
                   key={row.rowId}
                   className={`grid grid-cols-1 gap-3 rounded-xl border p-3 transition-colors duration-200 xl:grid-cols-[72px_minmax(140px,1.6fr)_70px_minmax(116px,1fr)_92px_minmax(126px,1fr)] xl:items-center xl:gap-2 xl:px-3 xl:py-3 ${
-                    isRowIncomplete && canEdit
+                    isRowInvalid && canEdit
                       ? "border-destructive/40 bg-destructive/5"
                       : "border-border/40 bg-muted/10 hover:border-primary/25"
                   }`}
@@ -293,10 +336,10 @@ export function ProjectTimelineEditor({
                         </span>
                       )}
                     </div>
-                    {isRowIncomplete && canEdit && (
-                      <p className="mt-1 flex items-center gap-1 text-[10px] font-medium text-destructive">
+                    {isRowInvalid && canEdit && (
+                      <p role="alert" className="mt-1 flex items-center gap-1 text-[10px] font-medium text-destructive">
                         <AlertCircle className="h-3 w-3 shrink-0" />
-                        <span>{translateI18n("copy.missingTimeline")}</span>
+                        <span>{translateI18n(rowIssueMessageKey)}</span>
                       </p>
                     )}
                   </div>
@@ -309,7 +352,10 @@ export function ProjectTimelineEditor({
                     {canEdit ? (
                       <Input
                         type="date"
-                        className="h-9 rounded-lg border-input bg-background/50 text-xs"
+                        aria-invalid={isStartDateInvalid || undefined}
+                        className={`h-9 rounded-lg border-input bg-background/50 text-xs ${
+                          isStartDateInvalid ? "border-destructive focus-visible:ring-destructive" : ""
+                        }`}
                         value={row.startDate}
                         onChange={(event) => updateRow(row.rowId, "startDate", event.target.value)}
                       />
@@ -352,7 +398,7 @@ export function ProjectTimelineEditor({
         {canEdit && (
           <div className="flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              {canSubmitPlan && isValid && !hasUnsavedChanges && !dirty && (
+              {canSubmitPlan && isValid && !hasUnsavedChanges && !dirty && !message && (
                 <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400 font-medium">
                   <Clock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                   <span>{translateI18n("projectAction.timelineSavedNotSent")}</span>
@@ -400,7 +446,11 @@ export function ProjectTimelineEditor({
         {error && (
           <div className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive shadow-sm">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error === "projectAction.timelineIncomplete" ? translateI18n("projectAction.timelineIncomplete", { names: missingNames }) : translateStoredError(error)}</span>
+            <span>
+              {error === "projectAction.timelineIncomplete" || error === "projectAction.timelineWorkingDaysInvalid"
+                ? translateI18n(error, { names: missingNames })
+                : translateStoredError(error)}
+            </span>
           </div>
         )}
         {message && (

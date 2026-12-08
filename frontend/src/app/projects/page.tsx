@@ -224,7 +224,7 @@ export default function ProjectsPage() {
           </div>
         )}
 
-        {!isLoading&&!isError&&pagination&&<ListPagination page={pagination.page} pages={Math.max(1, pagination.totalPages)} total={pagination.total} pageSize={10} onPageChange={setPage}/>}
+        {!isLoading&&!isError&&pagination&&<ListPagination page={pagination.page} pages={Math.max(1, pagination.totalPages)} total={pagination.total} pageSize={10} onPageChange={setPage} ariaLabel={translateI18n('projectsList.pagination')}/>}
       </section>
     </div>
   );

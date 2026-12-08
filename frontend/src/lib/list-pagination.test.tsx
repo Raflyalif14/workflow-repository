@@ -12,8 +12,10 @@ assert.equal(paginateList(rows,99).page,2);assert.equal(paginateList(rows,-5).pa
 assert.equal(paginateList([1],99).page,1);assert.equal(paginateList([],99).page,1);
 const original=language.useLanguage;(language as any).useLanguage=()=>({t:translate});
 try{for(const locale of ['en','id'] as const){setActiveLanguage(locale);
- const render=(page:number,pages:number,total:number)=>renderToStaticMarkup(React.createElement(ListPagination,{page,pages,total,pageSize:10,onPageChange(){}}));
+ const render=(page:number,pages:number,total:number,ariaLabel?:string)=>renderToStaticMarkup(React.createElement(ListPagination,{page,pages,total,pageSize:10,ariaLabel,onPageChange(){}}));
  assert(!render(1,1,8).includes('<button'));
+ assert(render(1,2,18).includes(`aria-label="${translate('listPaging.pagination')}"`));
+ assert(render(1,2,18,'Custom list pages').includes('aria-label="Custom list pages"'));
  const first=render(1,2,18),last=render(2,2,18);
  assert(first.includes(translate('listPaging.summary',{from:1,to:10,total:18,page:1,pages:2})));
  assert(last.includes(translate('listPaging.summary',{from:11,to:18,total:18,page:2,pages:2})));

@@ -147,7 +147,7 @@ function DocumentsContent() {
         ? (item.document.project?.name || translateI18n("documentPage.standaloneProject", {}, locale))
         : (item.output.projectName || translateI18n("documentPage.standaloneProject", {}, locale));
       const customer = isOfficial
-        ? (item.document.project?.clientName || "")
+        ? (item.document.project?.clientName && item.document.project.clientName !== "-" ? item.document.project.clientName : "")
         : (item.output.customer || "");
       const canReadProject = isOfficial
         ? item.document.canReadProject !== false
@@ -426,7 +426,7 @@ function DocumentsContent() {
                                 {group.projectName}
                               </h3>
                               <Badge variant="secondary" className="text-[11px] font-medium">
-                                {translateI18n("documentPage.documentCount", { count: group.items.length })}
+                                {translateI18n(group.items.length === 1 ? "documentPage.documentCountSingle" : "documentPage.documentCount", { count: group.items.length })}
                               </Badge>
                               {praCount > 0 && (
                                 <Badge variant="outline" className="hidden sm:inline-flex text-[10px] text-muted-foreground bg-background/60">
@@ -495,7 +495,7 @@ function DocumentsContent() {
         </div>
       </section>
 
-      {!isLoading && !isError && <ListPagination page={paged.page} pages={paged.totalPages} total={visibleItems.length} pageSize={REPOSITORY_PAGE_SIZE} onPageChange={setPage} />}
+      {!isLoading && !isError && <ListPagination page={paged.page} pages={paged.totalPages} total={visibleItems.length} pageSize={REPOSITORY_PAGE_SIZE} onPageChange={setPage} ariaLabel={translateI18n("documentPage.pagination")} />}
 
 
       <UploadVersionDialog

@@ -31,7 +31,7 @@ import { canUsePersonalNotificationSettings } from "@/lib/settings-access";
 import { getAuthSession } from "@/lib/auth";
 
 const TELEGRAM_POLL_INTERVAL_MS = 2_000;
-const TELEGRAM_POLL_MAX_DURATION_MS = 60_000;
+const TELEGRAM_POLL_MAX_DURATION_MS = 300_000;
 const TELEGRAM_LINK_FAILURE_MESSAGE = "notificationSettings.linkFailure";
 
 const getValidatedTelegramLink = (linkUrl: string): string | null => {
@@ -166,20 +166,34 @@ export function PersonalNotificationSettings() {
       return;
     }
 
-    const interval = window.setInterval(() => {
+    const triggerRefetch = () => {
       if (isCurrentAccount()) void refetchPreferences();
-    }, TELEGRAM_POLL_INTERVAL_MS);
+    };
+    const onVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        triggerRefetch();
+      }
+    };
+    const interval = window.setInterval(triggerRefetch, TELEGRAM_POLL_INTERVAL_MS);
     const timeout = window.setTimeout(() => {
       setIsWaitingForTelegram(false);
       setLinkExpiresAt(null);
       setFeedback(null);
       setLinkFailure(TELEGRAM_LINK_FAILURE_MESSAGE);
     }, remaining);
+    window.addEventListener("focus", triggerRefetch);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
 
-    if (isCurrentAccount()) void refetchPreferences();
+    triggerRefetch();
     return () => {
       window.clearInterval(interval);
       window.clearTimeout(timeout);
+      window.removeEventListener("focus", triggerRefetch);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [eligible, isCurrentAccount, isWaitingForTelegram, linkExpiresAt, preferences?.telegram_linked, refetchPreferences]);
 

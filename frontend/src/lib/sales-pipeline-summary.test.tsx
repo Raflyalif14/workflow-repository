@@ -10,7 +10,17 @@ for (const locale of ['en','id'] as const) {
   const render = (props: Partial<React.ComponentProps<typeof SalesPipelineSummary>> = {}) => renderToStaticMarkup(<SalesPipelineSummary data={data} loading={false} hasError={false} onRetry={()=>{}} {...props}/>);
   const html = render();
   for (const heading of ['sales-pra-heading','sales-tender-heading','sales-result-heading']) assert(html.includes(`id="${heading}"`));
-  for (const term of ['Active','Postponed','On Progress Tender','Waiting Result','WON','LOST','Final Revenue','Estimated Revenue',translate('salesPipeline.transitionHelp')]) assert(html.includes(term),term);
+  for (const term of [
+    translate('salesPipeline.active'),
+    translate('salesPipeline.postponed'),
+    translate('salesPipeline.onProgressTender'),
+    translate('salesPipeline.waitingResult'),
+    'WON',
+    'LOST',
+    translate('salesPipeline.finalRevenue'),
+    translate('salesPipeline.estimatedRevenue'),
+    translate('salesPipeline.transitionHelp'),
+  ]) assert(html.includes(term),term);
   assert(html.includes('15.000.000') || html.includes('15,000,000'));
   assert(!render({data:null}).includes('<dl'), 'Missing data cannot become zero counts');
   assert(render({data:null}).includes(translate('common.retry')));

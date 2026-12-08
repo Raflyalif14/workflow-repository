@@ -214,6 +214,21 @@ async function run(): Promise<void> {
       createAdminUserWithDependencies({ ...parsedCreateInput, email: 'external@example.com' }, createDependencies()),
       'Email must use the internal company domain.'
     );
+    const multiDomainCreated = await createAdminUserWithDependencies(
+      { ...parsedCreateInput, email: 'member@gmail.com' },
+      createDependencies({
+        internalEmailDomain: 'company.com, gmail.com',
+        createPublicUser: async (value) => makePublicUser({ email: value.email }),
+      })
+    );
+    assert(multiDomainCreated.email === 'member@gmail.com', 'Test 5b: comma-separated allowed domains must permit matching domains');
+    await expectSafeFailure(
+      createAdminUserWithDependencies(
+        { ...parsedCreateInput, email: 'attacker@evilgmail.com' },
+        createDependencies({ internalEmailDomain: 'company.com, gmail.com' })
+      ),
+      'Email must use the internal company domain.'
+    );
     console.log('Test 5 - Duplicate and external emails return safe client-facing errors: passed');
 
     assert(updateUserStatusSchema.safeParse({ isActive: false }).success, 'Test 6: boolean false must be valid status input');

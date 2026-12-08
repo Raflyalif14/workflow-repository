@@ -36,6 +36,8 @@ for (const key of requiredKeys) {
     `id.docPreview.${key} must be defined and non-empty`
   );
 }
+assert.ok(!/\.docx\b/i.test(en.docPreview.unsupportedOffice), "EN fallback copy must not claim .docx is unsupported");
+assert.ok(!/\.docx\b/i.test(id.docPreview.unsupportedOffice), "ID fallback copy must not claim .docx is unsupported");
 
 // 2. Test getFileCategory function
 assert.equal(getFileCategory("proposal.pdf"), "pdf", "PDF file detection");

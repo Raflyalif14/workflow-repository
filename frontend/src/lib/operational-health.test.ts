@@ -16,7 +16,7 @@ assert.equal(canRetryStorageCleanup("COMPLETED"), false);
 
 const hooks = readFileSync(join(__dirname, "../hooks/use-operational-health.ts"), "utf8");
 const page = readFileSync(join(__dirname, "../app/settings/telegram-delivery-health/page.tsx"), "utf8");
-assert(hooks.includes("enabled,") && hooks.includes("refetchInterval: 30_000"), "monitoring queries must be disabled before eligibility");
+assert(hooks.includes("enabled,") && hooks.includes("refetchInterval: 90_000"), "monitoring queries must be disabled before eligibility");
 assert(hooks.includes("onSettled: () => queryClient.invalidateQueries({ queryKey: operationalHealthKeys.cleanups() })"), "every retry outcome must refresh cleanup summaries and pages");
 assert(page.includes("canReadOperationalHealth(user)") && page.includes("<RoleGuard allowedRoles={[\"SUPER_ADMIN\"]}>"), "page guard and query eligibility must agree");
 console.log("Operational health eligibility and retry invalidation: passed");

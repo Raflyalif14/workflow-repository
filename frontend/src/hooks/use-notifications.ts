@@ -31,6 +31,7 @@ export function useUnreadNotificationCount(enabled: boolean) {
     enabled,
     staleTime: 15_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
 }
@@ -106,8 +107,9 @@ export function useTelegramDeliveryHealth(enabled = true) {
     queryKey: notificationKeys.deliveryHealth(),
     queryFn: () => apiClient<TelegramDeliveryHealth>(telegramDeliveryHealthPath),
     enabled,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    staleTime: 30_000,
+    refetchInterval: 90_000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
 }

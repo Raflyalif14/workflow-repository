@@ -1,5 +1,6 @@
 import { picRequestFields } from './assignment-phase5.validator';
 import { z } from 'zod';
+import { isWeekend } from '../utils/dates';
 
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'startDate must use YYYY-MM-DD format').refine((value) => {
   const [year, month, day] = value.split('-').map(Number);
@@ -15,7 +16,10 @@ const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'startDate must u
 const timelineEntrySchema = z.object({
   milestoneId: z.string().uuid(),
   outputDocumentId: z.string().uuid().optional(),
-  startDate: dateOnlySchema,
+  startDate: dateOnlySchema.refine(
+    (value) => !isWeekend(value),
+    'Start date must be a working day (Monday–Friday)'
+  ),
   durationWorkingDays: z.coerce.number().int().positive(),
 });
 

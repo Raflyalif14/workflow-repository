@@ -43,7 +43,7 @@ type AuthContextValue = {
   retryProfile: () => Promise<void>;
   login: (input: LoginInput) => Promise<User>;
   completeFaceLogin: (result: LoginResponse) => void;
-  logout: () => Promise<void>;
+  logout: (options?: { preserveNext?: boolean }) => Promise<void>;
   changeInitialPassword: (newPassword: string) => Promise<void>;
 };
 
@@ -68,14 +68,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [passwordChangeCompleted, setPasswordChangeCompleted] = useState(false);
   const [profileError, setProfileError] = useState<"temporary" | "forbidden" | null>(null);
   const operation = useRef(0);
+  const loggingIn = useRef(false);
+  const manualLogoutRedirectRef = useRef(false);
+  const activeUserIdRef = useRef<string | null>(null);
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
+
+  const resetSessionQueryCache = useCallback(() => {
+    if (typeof (queryClient as { cancelQueries?: () => Promise<void> }).cancelQueries === "function") {
+      void queryClient.cancelQueries();
+    }
+    queryClient.clear();
+  }, [queryClient]);
 
   const loadProfile = useCallback(async () => {
     const generation = ++operation.current;
     const session = getAuthSession();
     if (!session) {
+      if (activeUserIdRef.current !== null) {
+        activeUserIdRef.current = null;
+        resetSessionQueryCache();
+      }
       setUser(null);
       setProfileError(null);
       setPasswordChangeCompleted(false);
@@ -87,6 +101,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const result = await loadVerifiedProfileWithRetry(session, () => generation === operation.current);
     if (generation !== operation.current) return;
     if (result.kind === "verified") {
+      if (activeUserIdRef.current && activeUserIdRef.current !== result.user.id) {
+        resetSessionQueryCache();
+      }
+      activeUserIdRef.current = result.user.id;
       setPasswordChangeCompleted(false);
       setUser(result.user);
       setProfileError(null);
@@ -94,13 +112,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileError("temporary");
     } else if ((result.kind === "invalid" || result.kind === "forbidden") && isCurrentSession(session)) {
       clearStoredAuth();
+      activeUserIdRef.current = null;
       setUser(null);
       setProfileError(null);
       setPasswordChangeCompleted(false);
-      queryClient.clear();
+      resetSessionQueryCache();
     }
     setIsLoading(false);
-  }, [queryClient]);
+  }, [resetSessionQueryCache]);
 
   useEffect(() => {
     void loadProfile();
@@ -127,19 +146,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsubscribeCleared = onStoredAuthCleared(() => {
+      if (loggingIn.current) return;
       ++operation.current;
+      activeUserIdRef.current = null;
       setUser(null);
       setProfileError(null);
       setIsLoading(false);
       setPasswordChangeCompleted(false);
-      queryClient.clear();
+      resetSessionQueryCache();
     });
     const unsubscribeChanged = onAuthSessionChanged(() => {
       ++operation.current;
+      activeUserIdRef.current = null;
       setUser(null);
       setProfileError(null);
       setIsLoading(true);
-      queryClient.clear();
+      resetSessionQueryCache();
       void loadProfile();
     });
     const unsubscribeForced = onForcedPasswordRequired(() => {
@@ -153,7 +175,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubscribeChanged();
       unsubscribeForced();
     };
-  }, [loadProfile, pathname, queryClient, router]);
+  }, [loadProfile, pathname, resetSessionQueryCache, router]);
 
   useEffect(() => {
     if (isLoading || profileError) return;
@@ -161,8 +183,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const publicPath = isPublicPath(pathname);
     const changePasswordPath = pathname === authRoutes.changePassword;
 
+    if (publicPath) {
+      manualLogoutRedirectRef.current = false;
+    }
+
     if (!user && !publicPath) {
       if (changePasswordPath && passwordChangeCompleted) return;
+      if (manualLogoutRedirectRef.current) return;
       router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
       return;
     }
@@ -177,34 +204,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (isAuthEntryPath(pathname) || changePasswordPath) {
-      router.replace("/");
+      let targetPath = "/";
+      if (isAuthEntryPath(pathname) && typeof window !== "undefined" && window.location?.search) {
+        const next = new URLSearchParams(window.location.search).get("next");
+        if (next && next.startsWith("/") && !next.startsWith("//")) {
+          targetPath = next;
+        }
+      }
+      router.replace(targetPath);
     }
   }, [isLoading, profileError, passwordChangeCompleted, pathname, router, user]);
 
   const login = useCallback(
     async (input: LoginInput) => {
-      clearStoredAuth();
+      clearStoredAuth({ notify: false });
+      manualLogoutRedirectRef.current = false;
+      activeUserIdRef.current = null;
+      resetSessionQueryCache();
+      loggingIn.current = true;
       const generation = ++operation.current;
-      const result = await apiClient<LoginResponse>("/auth/login", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
-      if (operation.current !== generation) throw new Error(translate("auth.sessionChanged"));
+      try {
+        const result = await apiClient<LoginResponse>("/auth/login", {
+          method: "POST",
+          timeoutMs: 25_000,
+          body: JSON.stringify({
+            email: input.email.trim(),
+            password: input.password,
+          }),
+        });
+        if (operation.current !== generation) throw new Error(translate("auth.sessionChanged"));
 
-      setAuthTokens({
-        accessToken: result.accessToken,
-        refreshToken: result.refreshToken,
-      });
+        setAuthTokens({
+          accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
+        });
 
-      const nextUser = normalizeAuthUser(result.user);
-      setProfileError(null);
-      setIsLoading(false);
-      setPasswordChangeCompleted(false);
-      setUser(nextUser);
-      queryClient.clear();
-      return nextUser;
+        const nextUser = normalizeAuthUser(result.user);
+        resetSessionQueryCache();
+        activeUserIdRef.current = nextUser.id;
+        setProfileError(null);
+        setIsLoading(false);
+        setPasswordChangeCompleted(false);
+        setUser(nextUser);
+        return nextUser;
+      } finally {
+        loggingIn.current = false;
+      }
     },
-    [queryClient]
+    [resetSessionQueryCache]
   );
 
   const completeFaceLogin = useCallback((result: LoginResponse) => {
@@ -212,26 +259,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const nextUser = normalizeAuthUser(result.user);
     if (!result.accessToken || !result.refreshToken || !nextUser.isActive || nextUser.mustChangePassword) throw new Error(translate("auth.loginError"));
     ++operation.current;
+    manualLogoutRedirectRef.current = false;
+    resetSessionQueryCache();
+    activeUserIdRef.current = nextUser.id;
     setAuthTokens({ accessToken: result.accessToken, refreshToken: result.refreshToken });
-    setProfileError(null); setIsLoading(false); setPasswordChangeCompleted(false); setUser(nextUser); queryClient.clear();
-  }, [queryClient, user]);
+    setProfileError(null); setIsLoading(false); setPasswordChangeCompleted(false); setUser(nextUser);
+  }, [resetSessionQueryCache, user]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (options?: { preserveNext?: boolean }) => {
     const token = getAccessToken();
+    const preserveNext = options?.preserveNext === true;
+    const currentPath = pathname || "/";
+    const redirectTarget = preserveNext && !isPublicPath(currentPath) && currentPath !== authRoutes.changePassword
+      ? `/login?next=${encodeURIComponent(currentPath)}`
+      : "/login";
+
     ++operation.current;
+    manualLogoutRedirectRef.current = !preserveNext;
+    activeUserIdRef.current = null;
     clearStoredAuth({ notify: false });
     setUser(null);
     setProfileError(null);
     setIsLoading(false);
     setPasswordChangeCompleted(false);
-    queryClient.clear();
-    router.replace("/login");
+    resetSessionQueryCache();
+    router.replace(redirectTarget);
     try {
       if (token) {
         await authorizedFetch("/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
       }
     } catch { /* Local logout is complete even if the provider is unavailable. */ }
-  }, [queryClient, router]);
+  }, [pathname, resetSessionQueryCache, router]);
 
   const activityUserId = user?.id;
   const mustChangePassword = user?.mustChangePassword;
@@ -244,12 +302,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const stop = startSessionActivity({
       sessionId,
       isCurrent: () => active && isCurrentSession(session),
-      onExpired: () => { void logout(); },
+      onExpired: () => { void logout({ preserveNext: true }); },
       keepAlive: async () => {
         const result = await loadVerifiedProfileWithRetry(session, () => active && isCurrentSession(session));
         if (!active || !isCurrentSession(session)) return;
         if (result.kind === 'verified') setUser(result.user);
-        else if (result.kind === 'invalid' || result.kind === 'forbidden') { void logout(); }
+        else if (result.kind === 'invalid' || result.kind === 'forbidden') { void logout({ preserveNext: true }); }
         // A temporary network failure does not log out a verified, active user.
       },
     });
@@ -265,12 +323,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if (!session || !isCurrentSession(session)) return;
       ++operation.current;
+      activeUserIdRef.current = null;
       clearStoredAuth({ notify: false });
       setUser(null);
       setPasswordChangeCompleted(true);
-      queryClient.clear();
+      resetSessionQueryCache();
     },
-    [queryClient]
+    [resetSessionQueryCache]
   );
 
   const value = useMemo(
@@ -300,6 +359,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {shouldBlock ? <LoadingSession reconnecting={profileError === "temporary"} /> : children}
     </AuthContext.Provider>
   );
+}
+
+export function useOptionalAuth(): AuthContextValue | undefined {
+  return useContext(AuthContext);
 }
 
 export function useAuth() {

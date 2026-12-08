@@ -19,6 +19,7 @@ async function withDatabase<T>(action: (tables: string[]) => Promise<T>): Promis
         eq: () => query,
         neq: () => query,
         order: () => query,
+        limit: () => query,
         then: (resolve: any, reject: any) => Promise.resolve({ data: [activity], error: null }).then(resolve, reject),
         single: () => Promise.resolve({ data: project, error: null }),
       };

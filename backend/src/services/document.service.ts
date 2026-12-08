@@ -366,15 +366,32 @@ export class DocumentService {
     const sharedOnly = documents.filter(document => accesses?.get(document.id)?.project_access === false);
     if (sharedOnly.length) {
       const native = await this.hydrateDocuments(documents.filter(document => !sharedOnly.includes(document)), includeComments, actor, accesses);
-      const { data: versions, error } = await supabaseAdmin.from('document_versions')
-        .select('id,document_id,version_number,file_name,file_size,mime_type,status,is_latest,created_at')
-        .in('document_id', sharedOnly.map(document => document.id)).eq('status', 'APPROVED').eq('is_latest', true);
-      if (error) throw new DocumentServiceError('Failed to retrieve document data.', 500);
+      const sharedProjectIds = [...new Set(sharedOnly.map(document => document.project_id))];
+      const [versionsResult, sharedProjectsResult] = await Promise.all([
+        supabaseAdmin.from('document_versions')
+          .select('id,document_id,version_number,file_name,file_size,mime_type,status,is_latest,created_at')
+          .in('document_id', sharedOnly.map(document => document.id)).eq('status', 'APPROVED').eq('is_latest', true),
+        sharedProjectIds.length
+          ? supabaseAdmin.from('projects').select('id,name,customer').in('id', sharedProjectIds)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (versionsResult.error || sharedProjectsResult.error) throw new DocumentServiceError('Failed to retrieve document data.', 500);
+      const versions = versionsResult.data;
+      const sharedProjects = new Map(((sharedProjectsResult.data || []) as Array<{ id: string; name: string; customer?: string | null }>).map(project => [project.id, project]));
       const shared = sharedOnly.flatMap(document => {
         const version = versions?.find(version => version.document_id === document.id);
         if (!version) return [];
+        const project = sharedProjects.get(document.project_id);
         return [{ id: document.id, projectId: document.project_id, title: document.title, category: document.category,
           status: 'APPROVED', createdAt: document.created_at, updatedAt: document.updated_at,
+          ...(project ? {
+            project: {
+              id: project.id,
+              name: project.name,
+              projectCode: project.id.slice(0, 8).toUpperCase(),
+              clientName: project.customer || '',
+            },
+          } : {}),
           canUploadVersion: false, ...accessMetadata(accesses!.get(document.id)!), versions: [{
             id: version.id, documentId: document.id, versionNumber: version.version_number, fileName: version.file_name,
             fileSize: Number(version.file_size), mimeType: version.mime_type, status: version.status,
@@ -480,8 +497,8 @@ export class DocumentService {
     const pageSize = 100;
     const ids = authorized.map(access => access.source_id);
     const scopes = Array.from({ length: Math.ceil(ids.length / pageSize) }, (_, index) => ids.slice(index * pageSize, (index + 1) * pageSize));
-    const results: Awaited<ReturnType<typeof DocumentService.hydrateDocuments>> = [];
-    for (const scope of scopes) {
+    const scopeBatches = await Promise.all(scopes.map(async (scope) => {
+      const scopeRows: DocumentRow[] = [];
       for (let offset = 0; ; offset += pageSize) {
         let request: any = supabaseAdmin.from('documents').select(documentFields)
           .order('updated_at', { ascending: false }).order('id', { ascending: true });
@@ -493,11 +510,16 @@ export class DocumentService {
         if (query.search?.trim()) request = request.ilike('title', `%${query.search.trim()}%`);
         const { data, error } = await request.range(offset, offset + pageSize - 1);
         if (error) throw new DocumentServiceError('Failed to retrieve document data.', 500);
-        results.push(...await this.hydrateDocuments((data || []) as DocumentRow[], false, actor, accesses));
-        if (!data || data.length < pageSize) break;
+        const rows = (data || []) as DocumentRow[];
+        scopeRows.push(...rows);
+        if (rows.length < pageSize) break;
       }
-    }
-    return results.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      return scopeRows;
+    }));
+    const rawDocuments = scopeBatches.flat();
+    if (!rawDocuments.length) return [];
+    const hydrated = await this.hydrateDocuments(rawDocuments, false, actor, accesses);
+    return hydrated.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
   }
 
   static async getDocumentById(documentId: string, actor: Actor) {

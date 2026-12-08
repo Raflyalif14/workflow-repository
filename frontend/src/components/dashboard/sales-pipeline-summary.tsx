@@ -16,19 +16,19 @@ export function ProjectPipelineSummary({ data, loading, hasError, onRetry }: {
     <div className="grid min-w-0 gap-3 xl:grid-cols-3">
       <section aria-labelledby="sales-pra-heading" className="dashboard-surface flex min-w-0 flex-col gap-2.5 p-3.5">
         <div className="flex items-center justify-between gap-2"><h3 id="sales-pra-heading" className="text-sm font-semibold">Pra-Tender</h3><FolderKanban className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /></div>
-        <dl className="grid grid-cols-2 gap-3">{value('Active', data.preTender.active)}{value('Postponed', data.preTender.postponed)}</dl>
-        {revenue('Estimated Revenue', data.preTender.estimatedRevenue)}
+        <dl className="grid grid-cols-2 gap-3">{value(translate('salesPipeline.active'), data.preTender.active)}{value(translate('salesPipeline.postponed'), data.preTender.postponed)}</dl>
+        {revenue(translate('salesPipeline.estimatedRevenue'), data.preTender.estimatedRevenue)}
       </section>
       <section aria-labelledby="sales-tender-heading" className="dashboard-surface flex min-w-0 flex-col gap-2.5 p-3.5">
         <div className="flex items-center justify-between gap-2"><h3 id="sales-tender-heading" className="text-sm font-semibold">On Submission Tender</h3><Layers3 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /></div>
         <dl className="flex items-center justify-between gap-3 rounded-lg bg-primary-soft px-3 py-2 text-primary"><dt className="text-xs">{translate('salesPipeline.transition')}</dt><dd className="text-lg font-semibold tabular-nums">{formatNumber(data.submissionTender.advancedFromPreTender)}</dd></dl>
-        <dl className="grid grid-cols-2 gap-3">{value('On Progress Tender', data.submissionTender.inProgress)}{value('Waiting Result', data.submissionTender.waitingResult)}{data.submissionTender.postponed > 0 && value('Postponed', data.submissionTender.postponed)}</dl>
-        {revenue('Estimated Revenue', data.submissionTender.estimatedRevenue)}
+        <dl className="grid grid-cols-2 gap-3">{value(translate('salesPipeline.onProgressTender'), data.submissionTender.inProgress)}{value(translate('salesPipeline.waitingResult'), data.submissionTender.waitingResult)}{data.submissionTender.postponed > 0 && value(translate('salesPipeline.postponed'), data.submissionTender.postponed)}</dl>
+        {revenue(translate('salesPipeline.estimatedRevenue'), data.submissionTender.estimatedRevenue)}
       </section>
       <section aria-labelledby="sales-result-heading" className="dashboard-surface flex min-w-0 flex-col gap-2.5 p-3.5">
         <div className="flex items-center justify-between gap-2"><h3 id="sales-result-heading" className="text-sm font-semibold">{translate('salesPipeline.results')}</h3><CheckCircle2 className="h-4 w-4 shrink-0 text-[hsl(var(--success))]" aria-hidden="true" /></div>
         <dl className="grid grid-cols-2 gap-3">{value('WON', data.results.won, 'text-[hsl(var(--success))]')}{value('LOST', data.results.lost, 'text-destructive')}</dl>
-        {revenue('Final Revenue', data.results.finalRevenue)}
+        {revenue(translate('salesPipeline.finalRevenue'), data.results.finalRevenue)}
       </section>
     </div>
     <details className="mt-2 px-2 text-xs text-muted-foreground">

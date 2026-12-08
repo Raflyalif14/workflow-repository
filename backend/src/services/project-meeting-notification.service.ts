@@ -40,7 +40,8 @@ export function buildMeetingNotification(
   userId: string,
   project: ProjectMeetingNotificationProject,
   meeting: ProjectMeetingNotificationMeeting,
-  action: MeetingNotificationAction | 'MINUTES_SAVED'
+  action: MeetingNotificationAction | 'MINUTES_SAVED',
+  details?: { note?: string | null; extraDetails?: Array<{ label: string; value: string }> }
 ): CreateNotificationInput {
   const titleMap: Record<MeetingNotificationAction | 'MINUTES_SAVED', string> = {
     CREATE: 'Project Meeting Requested',
@@ -84,6 +85,8 @@ export function buildMeetingNotification(
     projectName: project.name,
     meetingTitle: meeting.title,
     actionUrl: meetingActionUrl(project.id),
+    ...(details?.note ? { note: details.note } : {}),
+    ...(details?.extraDetails?.length ? { extraDetails: details.extraDetails } : {}),
   };
 }
 
@@ -92,8 +95,16 @@ export async function notifyProjectMeetingAction(params: {
   meeting: ProjectMeetingNotificationMeeting;
   action: MeetingNotificationAction;
   actorUserId: string;
+  note?: string | null;
+  startsAt?: string | null;
+  location?: string | null;
 }): Promise<void> {
-  const { project, meeting, action, actorUserId } = params;
+  const { project, meeting, action, actorUserId, note, startsAt, location } = params;
+  const extraDetails: Array<{ label: string; value: string }> = [
+    { label: 'Meeting', value: meeting.title },
+    ...(startsAt ? [{ label: 'Jadwal / Schedule', value: startsAt }] : []),
+    ...(location ? [{ label: 'Lokasi / Link', value: location }] : []),
+  ];
 
   await runNotificationBestEffort(`meeting ${action.toLowerCase()} notifications`, async () => {
     const recipientIds = new Set<string>();
@@ -129,7 +140,7 @@ export async function notifyProjectMeetingAction(params: {
 
     await Promise.all(
       Array.from(recipientIds).map((userId) =>
-        NotificationService.createNotification(buildMeetingNotification(userId, project, meeting, action))
+        NotificationService.createNotification(buildMeetingNotification(userId, project, meeting, action, { note, extraDetails }))
       )
     );
   });

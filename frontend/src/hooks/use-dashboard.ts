@@ -13,6 +13,7 @@ export function useDashboard() {
     staleTime: 30000,
     refetchOnWindowFocus: true,
     refetchInterval: 30000, // auto refresh every 30s
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -58,6 +59,7 @@ export function useDashboardActivity(page: number | null, enabled = true, filter
     staleTime: 30000,
     refetchOnWindowFocus: true,
     refetchInterval: 30000,
+    refetchIntervalInBackground: false,
   });
   return { ...query, canRead, scopeKey, isAccessLoading: isLoading,
     refetch: () => enabled && canRead && page !== null ? query.refetch() : Promise.resolve(undefined),

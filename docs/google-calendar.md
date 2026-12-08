@@ -11,7 +11,7 @@ Kode integrasi tersedia, tetapi belum terhubung ke Google sampai OAuth dan migra
 - Sinkronisasi awal menyertakan meeting approved yang sudah ada, termasuk riwayat. Tidak ada email undangan/attendees atau Google Meet otomatis.
 - Meeting tanpa jam selesai memakai slot perkiraan 30 menit berstatus **free**, dengan catatan di event. Data jam selesai di aplikasi tetap kosong.
 - Perubahan hanya satu arah. Edit manual di Google tidak mengubah WorkflowHub. Jangan gunakan kalender khusus ini untuk event pribadi.
-- Worker memeriksa koneksi setiap 15 detik dan menjadwalkan sinkronisasi akun sekitar satu menit setelah proses sebelumnya selesai. Gangguan dicoba ulang sekitar lima menit kemudian. Server harus aktif; bukan jaminan pembaruan real time.
+- Worker memeriksa koneksi setiap 15 detik dan menjadwalkan sinkronisasi akun sekitar satu menit setelah proses sebelumnya selesai. Selain polling berkala, perubahan meeting yang sudah disetujui (approve, reschedule disetujui, pembatalan, penghapusan, maupun saat akun Google baru dihubungkan) langsung memicu `GoogleCalendarWorker.triggerNow` untuk sinkronisasi instan tanpa menunggu siklus polling berikutnya (dengan *coalescing* jika ada proses sinkronisasi yang sedang berjalan). Gangguan dicoba ulang sekitar lima menit kemudian. Server backend harus tetap aktif agar worker berjalan.
 
 ## 1. Google Cloud
 

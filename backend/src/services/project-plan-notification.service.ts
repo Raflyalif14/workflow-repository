@@ -29,7 +29,8 @@ export function buildProjectPlanSubmittedNotification(
 
 function buildProjectPlanDecisionNotification(
   project: ProjectPlanNotificationProject,
-  decision: 'APPROVED' | 'REJECTED'
+  decision: 'APPROVED' | 'REJECTED',
+  note?: string | null
 ): CreateNotificationInput | null {
   if (!project.sales_id) return null;
 
@@ -42,6 +43,7 @@ function buildProjectPlanDecisionNotification(
         projectId: project.id,
         projectName: project.name,
         actionUrl: projectActionUrl(project.id),
+        note,
       }
     : {
         userId: project.sales_id,
@@ -51,6 +53,7 @@ function buildProjectPlanDecisionNotification(
         projectId: project.id,
         projectName: project.name,
         actionUrl: projectActionUrl(project.id),
+        note,
       };
 }
 
@@ -74,9 +77,10 @@ export async function notifyProjectPlanSubmitted(project: ProjectPlanNotificatio
 
 async function notifyProjectPlanDecision(
   project: ProjectPlanNotificationProject,
-  decision: 'APPROVED' | 'REJECTED'
+  decision: 'APPROVED' | 'REJECTED',
+  note?: string | null
 ): Promise<void> {
-  const notification = buildProjectPlanDecisionNotification(project, decision);
+  const notification = buildProjectPlanDecisionNotification(project, decision, note);
   if (!notification) return;
 
   await runNotificationBestEffort(`project plan ${decision.toLowerCase()} notification`, () =>
@@ -84,10 +88,10 @@ async function notifyProjectPlanDecision(
   );
 }
 
-export async function notifyProjectPlanApproved(project: ProjectPlanNotificationProject): Promise<void> {
-  await notifyProjectPlanDecision(project, 'APPROVED');
+export async function notifyProjectPlanApproved(project: ProjectPlanNotificationProject, note?: string | null): Promise<void> {
+  await notifyProjectPlanDecision(project, 'APPROVED', note);
 }
 
-export async function notifyProjectPlanRejected(project: ProjectPlanNotificationProject): Promise<void> {
-  await notifyProjectPlanDecision(project, 'REJECTED');
+export async function notifyProjectPlanRejected(project: ProjectPlanNotificationProject, note?: string | null): Promise<void> {
+  await notifyProjectPlanDecision(project, 'REJECTED', note);
 }

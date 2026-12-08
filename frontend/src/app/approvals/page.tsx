@@ -216,7 +216,7 @@ function ApprovalCenterPageContent() {
             ))}
           </div>
         )}
-        {overview.data && queuePage.total > 0 && <ListPagination page={queuePage.page} pages={queuePage.pages} total={queuePage.total} pageSize={LIST_PAGE_SIZE} onPageChange={setPage} disabled={isFetching}/>}
+        {overview.data && queuePage.total > 0 && <ListPagination page={queuePage.page} pages={queuePage.pages} total={queuePage.total} pageSize={LIST_PAGE_SIZE} onPageChange={setPage} disabled={isFetching} ariaLabel={translateI18n('approvalUi.pagination')}/>}
 
       </section>
 

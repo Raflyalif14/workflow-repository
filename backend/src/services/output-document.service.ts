@@ -26,6 +26,7 @@ import {
   isMilestoneCompletedLike,
 } from './workflow-progression.service';
 import { OutputNotificationOutboxWorker } from './output-notification-outbox.worker';
+import { EmailNotificationService } from './email-notification.service';
 import zlib from 'zlib';
 import { getDateOnlyKeyInTimeZone } from '../utils/dates';
 import { createHash } from 'crypto';
@@ -326,7 +327,7 @@ export class OutputDocumentService {
 
   private static async assertOutputMilestoneIsActive(projectId: string, milestoneId: string, actor: Actor) {
     const { data: milestone, error } = await supabaseAdmin.from('project_milestones')
-      .select('id,project_id,pic_id,status,start_date')
+      .select('id,project_id,pic_id,status,start_date,started_at')
       .eq('id', milestoneId).maybeSingle();
     if (error || !milestone || milestone.project_id !== projectId) {
       throw new OutputDocumentError('Output milestone not found.', 404);
@@ -334,7 +335,7 @@ export class OutputDocumentService {
     if (milestone.pic_id !== actor.userId || milestone.status !== 'IN_PROGRESS') {
       throw new OutputDocumentError('Only the active milestone PIC can work on this output.', 403);
     }
-    if (milestone.start_date && milestone.start_date.slice(0, 10) > getDateOnlyKeyInTimeZone()) {
+    if (!milestone.started_at && milestone.start_date && milestone.start_date.slice(0, 10) > getDateOnlyKeyInTimeZone()) {
       throw new OutputDocumentError('Milestone start date has not arrived.', 409);
     }
   }
@@ -387,24 +388,31 @@ export class OutputDocumentService {
     }
     if (!rows?.length) return [];
 
-    const projectIds = [...new Set(rows.filter(row => accesses.get(row.id)?.project_access).map(row => row.project_id))];
+    const nativeProjectIds = [...new Set(rows.filter(row => accesses.get(row.id)?.project_access).map(row => row.project_id))];
+    const sharedProjectIds = [...new Set(rows.filter(row => !accesses.get(row.id)?.project_access).map(row => row.project_id))]
+      .filter(id => !nativeProjectIds.includes(id));
     const versionIds = [...new Set(rows.map((row) => row.current_version_id).filter(Boolean))];
     const projectRows: any[] = [];
+    const sharedProjectRows: any[] = [];
     const versionRows: any[] = [];
-    for (let offset = 0; offset < Math.max(projectIds.length, versionIds.length); offset += pageSize) {
-      const [projectsResult, versionsResult] = await Promise.all([
-        offset < projectIds.length
-          ? supabaseAdmin.from('projects').select('id,name,customer,sales_id,pic_id').in('id', projectIds.slice(offset, offset + pageSize))
+    for (let offset = 0; offset < Math.max(nativeProjectIds.length, sharedProjectIds.length, versionIds.length); offset += pageSize) {
+      const [projectsResult, sharedProjectsResult, versionsResult] = await Promise.all([
+        offset < nativeProjectIds.length
+          ? supabaseAdmin.from('projects').select('id,name,customer,sales_id,pic_id').in('id', nativeProjectIds.slice(offset, offset + pageSize))
+          : Promise.resolve({ data: [], error: null }),
+        offset < sharedProjectIds.length
+          ? supabaseAdmin.from('projects').select('id,name,customer').in('id', sharedProjectIds.slice(offset, offset + pageSize))
           : Promise.resolve({ data: [], error: null }),
         offset < versionIds.length
           ? supabaseAdmin.from('project_output_document_versions').select('id,output_document_id,project_id,version_number,status,snapshot_kind').in('id', versionIds.slice(offset, offset + pageSize))
           : Promise.resolve({ data: [], error: null }),
       ]);
-      if (projectsResult.error || versionsResult.error) throw new OutputDocumentError('Unable to list output documents.', 500);
+      if (projectsResult.error || sharedProjectsResult.error || versionsResult.error) throw new OutputDocumentError('Unable to list output documents.', 500);
       projectRows.push(...(projectsResult.data || []));
+      sharedProjectRows.push(...(sharedProjectsResult.data || []));
       versionRows.push(...(versionsResult.data || []));
     }
-    const projects = new Map(projectRows.map((project) => [project.id, project]));
+    const projects = new Map([...sharedProjectRows, ...projectRows].map((project) => [project.id, project]));
     const versions = new Map(versionRows.map((version) => [version.id, version]));
     const versionFiles = await this.loadFileReferences('project_output_document_version_files', versionIds);
     const draftFiles = approvedOnly ? new Map<string, StoredOutputFile[]>()
@@ -413,10 +421,10 @@ export class OutputDocumentService {
 
     return rows.flatMap((row) => {
       const access = accesses.get(row.id);
-      const project = access?.project_access ? projects.get(row.project_id) : { id: row.project_id };
+      const project = projects.get(row.project_id) || { id: row.project_id, name: '', customer: '' };
       const definition = definitions.get(row.document_key);
       const currentVersion = versions.get(row.current_version_id);
-      if (!project || !access || !definition || !(row.is_required || row.is_selected)
+      if (!access || !definition || !(row.is_required || row.is_selected)
         || (row.status !== 'APPROVED' && (approvedOnly || !access.project_access || !canReadNonFinalOutput(project as OutputProject, actor)))) return [];
       const useDraft = ['TO_DO', 'DRAFT', 'REVISION_REQUIRED'].includes(row.status);
       if (!useDraft && (!currentVersion?.version_number || currentVersion.output_document_id !== row.id
@@ -428,8 +436,8 @@ export class OutputDocumentService {
         outputId: row.id,
         ...accessMetadata(access),
         projectId: project.id,
-        projectName: access.project_access ? project.name : '',
-        customer: access.project_access ? project.customer : '',
+        projectName: project.name || '',
+        customer: project.customer || '',
         documentKey: row.document_key,
         milestoneId: access.project_access ? row.milestone_id : '',
         name: row.title,
@@ -549,7 +557,16 @@ export class OutputDocumentService {
       return data || [];
     };
 
-    const existingRows = await loadRows();
+    const [existingRows, milestoneResult, isScopeLocked] = await Promise.all([
+      loadRows(),
+      supabaseAdmin
+        .from('project_milestones')
+        .select('id,status,phase_id,workflow_stage:workflow_stages!project_milestones_workflow_stage_id_fkey(stage_key,default_role,scenario_id)')
+        .eq('project_id', projectId),
+      project.status === 'DRAFT'
+        ? this.isPlanScopeLocked(projectId, project.active_phase_id)
+        : Promise.resolve(true),
+    ]);
     if (project.active_phase_id) definitions = ALL_OUTPUT_DEFINITIONS.filter(def => def.group === scenarioKey || existingRows.some(row => row.document_key === def.key) || (project.phases || []).some((phase: any) => (phase.selected_document_keys || []).includes(def.key)));
 
     for (const row of existingRows) { if (row.is_selected || row.is_required) activeSelectedKeys.add(row.document_key); }
@@ -557,9 +574,7 @@ export class OutputDocumentService {
       for (const key of phase.selected_document_keys || []) activeSelectedKeys.add(key);
     }
     const rowByKey = new Map<string, any>(existingRows.map((row) => [row.document_key, row]));
-    const { data: milestoneRows, error: milestoneError } = await supabaseAdmin.from('project_milestones')
-      .select('id,phase_id,workflow_stage:workflow_stages!project_milestones_workflow_stage_id_fkey(stage_key,default_role,scenario_id)')
-      .eq('project_id', projectId);
+    const { data: milestoneRows, error: milestoneError } = milestoneResult;
     if (milestoneError) throw new OutputDocumentError('Failed to verify output milestones.', 500);
     const milestoneById = new Map((milestoneRows || []).map((milestone: any) => [milestone.id,
       Array.isArray(milestone.workflow_stage) ? milestone.workflow_stage[0] : milestone.workflow_stage]));
@@ -577,7 +592,8 @@ export class OutputDocumentService {
     const currentVersionNumbers = new Map<string, number>();
     const versionCounts = new Map<string, number>();
     const legacyVersionCounts = new Map<string, number>();
-    if (outputDocumentIds.length > 0) {
+    const loadVersionSummary = async () => {
+      if (outputDocumentIds.length === 0) return;
       for (let offset = 0; ; offset += 250) {
         const { data: versionRows, error: versionError } = await supabaseAdmin
           .from('project_output_document_versions')
@@ -594,31 +610,23 @@ export class OutputDocumentService {
         }
         if (!versionRows || versionRows.length < 250) break;
       }
-    }
+    };
     const canReadNonFinal = canReadNonFinalOutput(project as OutputProject, actor);
     const visibleOutputRows = canReadNonFinal ? existingRows : existingRows.filter((row) => row.status === 'APPROVED');
     const [draftFiles, snapshotFiles, fileRevisions] = await Promise.all([
       canReadNonFinal ? this.loadFileReferences('project_output_document_draft_files', outputDocumentIds) : Promise.resolve(new Map<string, StoredOutputFile[]>()),
       this.loadFileReferences('project_output_document_version_files', visibleOutputRows.map((row) => row.current_version_id).filter(Boolean)),
       canReadNonFinal ? this.loadFileRevisions(visibleOutputRows.map(row => row.current_version_id).filter(Boolean)) : Promise.resolve(new Map()),
+      loadVersionSummary(),
     ]);
 
-    const isScopeLocked = project.status !== 'DRAFT' || (await this.isPlanScopeLocked(projectId, project.active_phase_id));
     let canRetryCompletion = false;
     if ((actor.role === 'HEAD_SA' || (actor.role === 'SALES' && project.sales_id === actor.userId))
       && project.status === 'ACTIVE'
       && !project.is_postponed
       && areSelectedProjectOutputsApproved(existingRows)) {
-      const { data: milestones, error: milestoneError } = await supabaseAdmin
-        .from('project_milestones')
-        .select('status')
-        .eq('project_id', projectId);
-      if (milestoneError) {
-        console.error('[OutputDocumentService] Failed to evaluate completion retry eligibility.', { projectId });
-      } else {
-        canRetryCompletion = Boolean(milestones?.length)
-          && milestones.every((milestone) => isMilestoneCompletedLike(milestone.status));
-      }
+      canRetryCompletion = Boolean(milestoneRows?.length)
+        && milestoneRows.every((milestone: any) => isMilestoneCompletedLike(milestone.status));
     }
 
     const items: OutputDocumentItem[] = definitions.map((def: ScenarioDocumentDefinition) => {
@@ -986,6 +994,15 @@ export class OutputDocumentService {
 
     if (submittedKeys.length > 0) {
       await OutputNotificationOutboxWorker.runOnceBestEffort();
+      const titleByKey = new Map(ALL_OUTPUT_DEFINITIONS.map((def) => [def.key, def.name]));
+      void EmailNotificationService.dispatchOutputDocumentSubmittedEmails({
+        projectId,
+        projectName: project.name,
+        documentNames: submittedKeys.map((key) => titleByKey.get(key) || key),
+        actorUserId: actor.userId,
+        actorName: actor.fullName,
+        note: input.note,
+      });
     }
 
     return { success: results.every((result) => result.success), results };
@@ -1005,6 +1022,7 @@ export class OutputDocumentService {
     const isApproval = input.decision === 'APPROVE';
     const newStatus: OutputDocumentStatus = isApproval ? 'APPROVED' : 'REVISION_REQUIRED';
     const results: BatchItemResult[] = [];
+    const newlyReviewedKeys: string[] = [];
     let completionRetryRequired = false;
 
     for (const item of input.items) {
@@ -1049,6 +1067,7 @@ export class OutputDocumentService {
         results.push({ documentKey: item.document_key, success: false, message: 'The document changed or the decision could not be saved.' });
         continue;
       }
+      if (!previousReview) newlyReviewedKeys.push(item.document_key);
       results.push({ documentKey: item.document_key, success: true, status: newStatus });
     }
 
@@ -1056,6 +1075,20 @@ export class OutputDocumentService {
 
     if (reviewedKeys.length > 0) {
       await OutputNotificationOutboxWorker.runOnceBestEffort();
+      if (newlyReviewedKeys.length > 0) {
+        const titleByKey = new Map(ALL_OUTPUT_DEFINITIONS.map((def) => [def.key, def.name]));
+        void EmailNotificationService.dispatchOutputDocumentReviewedEmails({
+          projectId,
+          projectName: project.name,
+          picId: project.pic_id || null,
+          salesId: project.sales_id || null,
+          decision: isApproval ? 'APPROVE' : 'REVISE',
+          documentNames: newlyReviewedKeys.map((key) => titleByKey.get(key) || key),
+          actorUserId: actor.userId,
+          actorName: actor.fullName,
+          feedback: input.feedback,
+        });
+      }
 
       if (isApproval) {
         const { data: reviewedRows, error: reviewedError } = await supabaseAdmin

@@ -3,6 +3,7 @@ import { AuthService } from '../services/auth.service';
 import { sendSuccess, sendError } from '../utils/response.util';
 import { AuthenticatedRequest, getVerifiedProfile } from '../middlewares/auth.middleware';
 import { resetLoginRateLimit } from '../middlewares/auth-rate-limit.middleware';
+import { AuthRequestError } from '../utils/auth-error';
 
 export class AuthController {
   static async register(req: Request, res: Response): Promise<void> {
@@ -21,6 +22,10 @@ export class AuthController {
 
       sendSuccess(res, 'Login successful', result);
     } catch (error: any) {
+      if (error instanceof AuthRequestError) {
+        sendError(res, error.message, { code: error.code }, error.statusCode);
+        return;
+      }
       sendError(res, error.message || 'Authentication failed', null, 401);
     }
   }

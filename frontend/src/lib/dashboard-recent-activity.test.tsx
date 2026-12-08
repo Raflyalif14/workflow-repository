@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import assert from "node:assert/strict";
 import React, { isValidElement } from "react";
 import { RecentActivityPanel } from "../components/dashboard/recent-activity-panel";
@@ -111,5 +112,21 @@ try {
   props.hasError = true; tree = render(); assert(tree.some(node => node.props.role === "alert")); assert.equal(button(tree, "common.next").props.disabled, true);
   canRead = false; props.activities = []; tree = render(); const before = retries; tree.find(node => node.type === Button && node.props.children === translate("common.retry")).props.onClick(); assert.equal(retries, before, "No disabled-account manual refetch");
   props.hasError = false; props.loading = true; tree = render(); assert(tree.some(node => node.props.role === "status"));
+  const filterHtml = renderToStaticMarkup(React.createElement(ActivityFilters, {
+    draft: EMPTY_ACTIVITY_FILTERS,
+    projects: [
+      { id: "aaa111222", name: "project 1" },
+      { id: "bbb333444", name: "project 1" },
+      { id: "ccc555666", name: "unique project" },
+    ],
+    onChange: () => {},
+    onApply: () => {},
+    onReset: () => {},
+    disabled: false,
+    pending: false,
+    activeCount: 0,
+  }));
+  assert(filterHtml.includes("project 1 (aaa111)") && filterHtml.includes("project 1 (bbb333)"), "Duplicate project names in ActivityFilters should be disambiguated");
+  assert(filterHtml.includes(">unique project</option>"), "Unique project names must not append an ID suffix");
   console.log("Recent activity: totals, direct jump, server filters, draft/apply/reset, empty matches, filtered paging, account reset, locale persistence and pending/error/retry passed");
 } finally { (React as any).useState = original.state; (React as any).useEffect = original.effect; (language as any).useLanguage = original.language; (dashboard as any).useDashboardActivity = original.activity; setActiveLanguage("en"); }

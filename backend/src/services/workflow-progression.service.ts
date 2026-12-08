@@ -2,6 +2,7 @@ import { activePhaseProject, phaseRows } from './project-phase.service';
 import { supabaseAdmin } from '../config/supabase';
 import { NotificationService } from './notification.service';
 import { notifySalesMilestoneStarted } from './milestone-notification.service';
+import { EmailNotificationService } from './email-notification.service';
 import { runNotificationBestEffort } from './notification-dispatch.service';
 import { getProjectMandatoryDocumentKeys } from '../constants/scenarios';
 import { projectOutcomeSchema, ProjectOutcomeInput } from '../validators/project-management.validator';
@@ -34,12 +35,13 @@ type WorkflowMilestone = {
   status: string;
   pic_id: string | null;
   completed_at: string | null;
+  started_at?: string | null;
   start_date?: string | null;
   duration_working_days?: number | null;
   workflow_stage: { default_role: string; stage_key?: string | null } | { default_role: string; stage_key?: string | null }[] | null;
 };
 
-const milestoneSelect = 'id,project_id,phase_id,name,step_order,status,pic_id,completed_at,start_date,duration_working_days,workflow_stage:workflow_stages!project_milestones_workflow_stage_id_fkey(default_role,stage_key)';
+const milestoneSelect = 'id,project_id,phase_id,name,step_order,status,pic_id,completed_at,started_at,start_date,duration_working_days,workflow_stage:workflow_stages!project_milestones_workflow_stage_id_fkey(default_role,stage_key)';
 
 const normalizeRelatedOne = <T>(value: T | T[] | null): T | null =>
   Array.isArray(value) ? value[0] || null : value || null;
@@ -291,19 +293,14 @@ export async function advanceToNextMilestone(
     };
   }
 
-  const today = nowIso().slice(0, 10);
+  const startedAt = nowIso();
   const updatePayload: Record<string, any> = {
     status: 'IN_PROGRESS',
-    updated_at: nowIso(),
+    started_at: next.started_at || startedAt,
+    updated_at: startedAt,
   };
   if (stageRole === 'SA' && !next.pic_id && picId) {
     updatePayload.pic_id = picId;
-  }
-  // If next milestone has a future start_date, advance start_date to today so it can start immediately
-  // and satisfy trigger keep_future_milestone_unstarted.
-  // Note: due_date remains completely untouched.
-  if (next.start_date && next.start_date > today) {
-    updatePayload.start_date = today;
   }
 
   let startRequest = supabaseAdmin
@@ -313,7 +310,7 @@ export async function advanceToNextMilestone(
     .eq('status', 'CREATED');
 
   if (stageRole === 'SA' && !next.pic_id && picId) startRequest = startRequest.is('pic_id', null);
-  const { data: startedMilestone, error } = await startRequest.select('id,name,step_order,status,pic_id,start_date,due_date').maybeSingle();
+  const { data: startedMilestone, error } = await startRequest.select('id,name,step_order,status,pic_id,start_date,due_date,started_at').maybeSingle();
 
   if (error) throw new Error(error.message);
   if (!startedMilestone) {
@@ -442,6 +439,19 @@ export async function completeMilestoneStage(milestoneId: string, actor: Workflo
     }
     const result = Array.isArray(data) ? data[0] : data;
     if (!result) throw new Error('Unable to verify project completion. Please refresh and try again.');
+    if (result.changed) {
+      void EmailNotificationService.dispatchProjectOutcomeEmails({
+        projectId: project.id,
+        projectName: project.name,
+        picId: project.pic_id || null,
+        salesId: project.sales_id || null,
+        actorUserId: actor.userId,
+        actorName: actor.fullName,
+        outcome: parsed.data.outcome,
+        finalContractValue: parsed.data.outcome === 'WON' ? parsed.data.final_contract_value : null,
+        lossReason: parsed.data.outcome === 'LOST' ? parsed.data.loss_reason : null,
+      });
+    }
     // Phase30 final-outcome RPC owns project and milestone audits in the same transaction.
     return {
       milestone_id: milestone.id,

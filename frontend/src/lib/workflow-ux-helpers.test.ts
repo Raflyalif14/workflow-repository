@@ -535,4 +535,28 @@ for (const locale of ["en", "id"] as const) {
   }
 }
 setActiveLanguage("en");
+for (const locale of ["en", "id"] as const) {
+  setActiveLanguage(locale);
+  const loadingNext = resolveNextAction(
+    activeProject,
+    [],
+    null,
+    { id: "sa-1", role: "SA" },
+    { milestonesLoaded: false }
+  );
+  if (loadingNext.title !== translate("milestone.loading") || loadingNext.title === translate("nextAction.projectComplete")) {
+    throw new Error(`Expected loading status while active project milestones load, got: ${loadingNext.title}`);
+  }
+  const errorNext = resolveNextAction(
+    activeProject,
+    [],
+    null,
+    { id: "sa-1", role: "SA" },
+    { milestonesLoaded: false, milestonesError: true }
+  );
+  if (errorNext.title !== translate("milestone.noMilestones") || errorNext.title === translate("nextAction.projectComplete")) {
+    throw new Error(`Expected unavailable milestone state on error, got: ${errorNext.title}`);
+  }
+}
+setActiveLanguage("en");
 console.log("All workflow UX helper tests passed successfully!");

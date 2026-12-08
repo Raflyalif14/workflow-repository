@@ -1,6 +1,6 @@
 "use client";
 
-import { translate as translateI18n, translateStoredError } from "@/i18n";
+import { translate as translateI18n, translateStoredError, type TranslationKey } from "@/i18n";
 import { useLanguage } from "@/components/i18n/language-provider";
 
 import React, { useEffect, useState } from "react";
@@ -22,7 +22,20 @@ import {
   CreateUserFormValues,
 } from "@/schemas/user.schema";
 import { useCreateUser, useUpdateUser } from "@/hooks/use-users";
+import { ApiError } from "@/lib/api-client";
 import { User } from "@/types/user";
+
+const resolveUserFormErrorKey = (error: unknown, isEditing: boolean): TranslationKey => {
+  if (error instanceof ApiError) {
+    if (error.status === 409 || /already registered/i.test(error.message)) {
+      return "userForm.emailDuplicate";
+    }
+    if (error.status === 400 && /internal company domain/i.test(error.message)) {
+      return "userForm.domainNotAllowed";
+    }
+  }
+  return isEditing ? "userForm.updateFailed" : "userForm.saveFailed";
+};
 
 interface UserFormDialogProps {
   open: boolean;
@@ -42,7 +55,7 @@ export function UserFormDialog({
   const isSelf = isEditing && isCurrentUser;
   const createUserMutation = useCreateUser();
   const updateUserMutation = useUpdateUser();
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveErrorKey, setSaveErrorKey] = useState<TranslationKey | null>(null);
 
   const {
     register,
@@ -60,7 +73,7 @@ export function UserFormDialog({
   });
 
   useEffect(() => {
-    setSaveFailed(false);
+    setSaveErrorKey(null);
     if (userToEdit) {
       reset({
         email: userToEdit.email,
@@ -79,7 +92,7 @@ export function UserFormDialog({
   }, [userToEdit, reset, open]);
 
   const onSubmit = async (data: CreateUserFormValues) => {
-    setSaveFailed(false);
+    setSaveErrorKey(null);
     try {
       if (isEditing && userToEdit) {
         await updateUserMutation.mutateAsync({
@@ -94,8 +107,8 @@ export function UserFormDialog({
         await createUserMutation.mutateAsync(data);
       }
       onOpenChange(false);
-    } catch {
-      setSaveFailed(true);
+    } catch (error) {
+      setSaveErrorKey(resolveUserFormErrorKey(error, isEditing));
     }
   };
 
@@ -111,9 +124,9 @@ export function UserFormDialog({
       </DialogHeader>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        {saveFailed && (
+        {saveErrorKey && (
           <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-            {translateI18n(isEditing ? "userForm.updateFailed" : "userForm.saveFailed")}
+            {translateI18n(saveErrorKey)}
           </p>
         )}
         <div>

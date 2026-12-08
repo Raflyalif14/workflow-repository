@@ -1,24 +1,24 @@
-# Workflow Repository Management System
+# Workflow Repository Management System (WorkflowHub)
 
 ## Overview
 
-Workflow Repository Management System is an internal project and workflow repository for `SUPER_ADMIN`, `SALES`, `HEAD_SA`, and `SA` users. It manages the project lifecycle, workflow stages and milestones, Project Plan approval, PIC assignment, deadline management and approvals, postpone/resume actions, a document repository, dashboard reporting, in-app notifications, Telegram notifications, and user/authentication administration.
+Workflow Repository Management System (**WorkflowHub**) is an internal project and workflow repository for `SUPER_ADMIN`, `SALES`, `HEAD_SA`, and `SA` users. It manages the full project lifecycle (`Pra-Tender` and `On Submission Tender`), 1-to-1 workflow stages and milestones, Project Plan approval and scope changes, PIC assignment, deadline management and approvals, postpone/resume actions, Project Meetings and Minutes of Meeting (MoM), Google Calendar synchronization, a 2-tab document repository, dashboard reporting, in-app notifications, SMTP email notifications, and Telegram notifications.
 
 ## Where to start
 
-- [Documentation index](docs/README.md): current feature guides and historical reports.
-- [Database guide](backend/supabase/README.md): tables grouped by purpose and how to read migration files.
+- [Documentation index](docs/README.md): current feature guides, Google Calendar & deadline reminder setup, and historical reports.
+- [Database guide](backend/supabase/README.md): tables grouped by purpose and migration phases through `phase54-performance-indexes.sql`.
 - [Latest workspace audit](docs/workspace-cleanup-2026-10-20.md): unused packages, retained source files, and verification results.
 
 | Folder | Purpose |
 | --- | --- |
 | `frontend/src` | Pages, UI components, and frontend tests. |
-| `backend/src` | API routes, business rules, and backend tests. |
-| `backend/supabase` | Database changes and diagnostic SQL; these are not all active tables. |
-| `services`, `scripts` | Local inference services and supporting tools; includes Face ID. |
-| `docs` | Guides and retained verification evidence; start with its index. |
+| `backend/src` | API routes, business rules, workers, and backend tests. |
+| `backend/supabase` | Incremental SQL migrations, preflight/verify checks, and diagnostic SQL. |
+| `services`, `scripts` | Local inference services and supporting tools; includes local camera/face verification. |
+| `docs` | Feature guides, rollout notes, and verification evidence. |
 | `.cache`, `.private` | Local runtime/model files and sensitive local data; do not bulk-delete. |
-| `node_modules`, `.next`, `dist` | Installed dependencies and generated build output. |
+| `node_modules`, `.next`, `.next-dev`, `dist` | Installed dependencies and generated build output. |
 
 ## Runtime architecture
 
@@ -26,118 +26,88 @@ Workflow Repository Management System is an internal project and workflow reposi
 | --- | --- |
 | Frontend | Next.js 15, TypeScript, Tailwind CSS, TanStack Query, React Hook Form, Zod |
 | Backend | Node.js, Express, TypeScript, Zod |
-| Database | Supabase PostgreSQL |
-| Authentication | Supabase Auth |
-| File storage | Private Supabase Storage |
-| Email | Nodemailer over SMTP |
-| Telegram | Telegram Bot API |
+| Database | Supabase PostgreSQL (with RPC transactions & performance indexes) |
+| Authentication | Supabase Auth (with optional local camera sign-in in development) |
+| File storage | Private Supabase Storage (`workflow-documents` bucket) |
+| Email | Nodemailer over SMTP (non-blocking workflow & account emails) |
+| Calendar Sync | Google Calendar API (`calendar.app.created` per-user OAuth + instant & background sync) |
+| Telegram | Telegram Bot API + background retry worker |
 
-The frontend uses the authenticated backend API. Privileged Supabase access, including `SUPABASE_SERVICE_ROLE_KEY`, remains backend-only and must never be exposed through `NEXT_PUBLIC_*` variables or browser code.
+The frontend uses the authenticated backend API. Privileged Supabase access (`SUPABASE_SERVICE_ROLE_KEY`), SMTP credentials, Google OAuth secrets, and Telegram bot tokens remain backend-only and must never be exposed through `NEXT_PUBLIC_*` variables or browser code.
 
 ## Roles
 
-- `SUPER_ADMIN`: manages users and system settings, including Telegram delivery-health monitoring.
-- `SALES`: creates and owns projects, drafts the initial timeline, submits Project Plans, completes Sales-owned stages, requests applicable deadline changes, and postpones/resumes permitted projects.
-- `HEAD_SA`: reviews Project Plans, assigns or reassigns SA PICs, reviews SA output documents, and performs HEAD_SA workflow stages.
-- `SA`: works only on assigned stages and projects, submits work for review, and revises rejected work.
+- `SUPER_ADMIN`: manages user accounts (create, edit, activate/deactivate, and **admin password reset** for other users), workflow templates/holidays, operational health, and Telegram delivery-health monitoring.
+- `SALES`: creates and owns projects, drafts `Project Timeline Setup`, submits Project Plans, proposes **Edit Outputs** scope changes, requests/reschedules meetings, manages **Add/Edit MoM** on owned projects, completes Sales-owned stages (`Tender Process`, final outcomes), requests deadline changes, and postpones/resumes permitted projects.
+- `HEAD_SA`: reviews Project Plans, assigns or reassigns SA PICs, reviews SA output documents and **Edit Outputs** requests, reviews/approves meetings and reschedules, manages **Add/Edit MoM**, and performs `HEAD_SA` workflow stages.
+- `SA`: works on assigned stages/milestones and projects, submits output documents and revisions for review, and manages **Add/Edit MoM** on projects where assigned as active PIC.
 
-Server-side authorization is the source of truth for these permissions.
+Server-side authorization (and PostgreSQL RPC checks for transactional mutations) is the source of truth for these permissions.
 
-## Project Workflow
+## Core Features & Project Workflow
 
-The simplified project lifecycle is:
+### Project Lifecycle & Sequential Phases
 
 ```text
 DRAFT
--> initial timeline
+-> Project Timeline Setup (working-day start dates & scope selection)
 -> Project Plan submission
--> HEAD_SA approval
--> ACTIVE
--> ordered stage/milestone progression
--> COMPLETED
+-> HEAD_SA approval (+ SA PIC assignment)
+-> ACTIVE (Pra-Tender -> On Submission Tender)
+-> Ordered 1-to-1 stage/milestone progression (with Tender Process last)
+-> COMPLETED / WON / LOST
 ```
 
-- A rejected Project Plan remains available for correction and resubmission according to the current approval flow.
-- SA-owned stages require PIC assignment before SA work can proceed.
-- An SA submits output documents for HEAD_SA review. Milestone completion follows the required output approvals; rejected output returns for revision. Stages with no selected outputs have a separate completion action.
-- SALES and HEAD_SA stages progress under the responsible-role rules in the current workflow engine.
-- Completion of the final stage completes the project.
-- Where the current workflow code reads historical status, `APPROVED` is treated as completed-equivalent alongside `COMPLETED`.
-- Retired initiation/trigger endpoints return HTTP `410`; the former initiation workflow is not part of the active lifecycle.
+- **1-to-1 Milestone Mapping (`Pra-Tender` & `On Submission Tender`)**: Each selected/required output document maps to its own dedicated milestone (`1 Output Document = 1 Milestone`), enforced across project creation, **Edit Outputs** scope changes, and existing active projects (`phase48`–`phase53`).
+- **`Tender Process` Ordering**: `SALES` / `TENDER_PROCESS` milestones are consistently ordered at the end of a phase after `SA` output milestones (`phase52`).
+- **Working-Day Start Date Validation (`Project Timeline Setup`)**: Both frontend validation and backend validators/services reject weekend (`Saturday`/`Sunday`) and active holiday dates as milestone `start_date` values. Planned `start_date` is preserved when a milestone auto-starts, while the actual execution start timestamp is recorded separately in `started_at` (`phase53`).
+- **`Edit Outputs` (Approved Scope Changes)**: Sales owners can request adding or removing non-started optional outputs on active approved phases (`Edit outputs` / `Ubah output`), subject to `HEAD_SA` approval, atomic scope synchronization, and milestone updates (`phase46`, `phase48`, `phase49`, `phase53`).
+- **Completed / Outcome Semantics**: Completing the final stage finishes the project; historical `APPROVED` milestone statuses are treated as completed-equivalent alongside `COMPLETED`. Retired initiation endpoints return HTTP `410`.
 
-## Authentication & User Management
+### Project Meetings, Minutes of Meeting (MoM) & Instant Google Calendar Sync
 
-### Registration and first login
+- **Meetings & Rescheduling**: Sales owners can request project meetings (with optional end time) and propose reschedules on approved upcoming meetings; `HEAD_SA` reviews and approves/rejects requests (`phase37`–`phase40`).
+- **3-Layer RBAC for Add/Edit MoM**: Saving/editing meeting minutes (`notes`, `decisions`, `followUp`) plus PDF export is enforced across three layers—UI controls, backend service (`saveMeetingMinutes` restricted to `SALES`, `SA`, `HEAD_SA`), and PostgreSQL RPC `save_project_meeting_minutes` (`HEAD_SA`, project-owning `SALES`, or currently assigned `SA` PIC) (`phase41`).
+- **Google Calendar Sync (Instant + Polling)**: Connected `SALES`, `SA`, and `HEAD_SA` users sync approved meetings one-way to a dedicated **WorkflowHub** calendar (`calendar.app.created`). Meeting approvals, reschedules, cancellations, deletions, PIC changes, and new OAuth connections trigger `GoogleCalendarWorker.triggerNow` for immediate synchronization alongside the 15-second fallback worker (`phase47`; see [docs/google-calendar.md](docs/google-calendar.md)).
 
-Public/internal registration validates the configured internal company email domain. The backend generates a secure initial password, emails it directly to the user, and sets `must_change_password` so the user must choose a new password on first login.
+### Authentication, User Management & Reset Password
 
-SUPER_ADMIN user creation follows the same security model:
+- **Registration & Onboarding**: Public/internal registration validates `INTERNAL_EMAIL_DOMAIN` (supporting comma-separated domains or `*`). The backend generates a secure initial password, emails it via SMTP, and enforces `must_change_password = true` on first login.
+- **Super Admin User Creation & Admin Password Reset**: `SUPER_ADMIN` can create users (backend generates and emails the initial password) and **Reset Password** for other users from User Management (`POST /api/users/:id/reset-password`). Self-reset is blocked (redirected to Settings). The backend verifies SMTP transport before mutating Supabase Auth, updates the password, sets `must_change_password = true`, invalidates the user's auth cache, records an audit log entry, and emails the temporary password.
+- **Password Policy & Recovery**: Passwords require at least 12 characters with uppercase, lowercase, digit, and special character, without leading/trailing whitespace. Forgot-password responses are enumeration-safe. User Management relies on status activation/deactivation rather than legacy user deletion UI paths.
 
-- The administrator supplies full name, email, role, and active status.
-- The administrator neither chooses nor receives the initial password.
-- The backend generates the password and emails it directly to the new user.
-- The user must change it on first login.
+### Document Repository (2-Tab Access & `Shared internally`)
 
-Passwords must be at least 12 characters and include uppercase, lowercase, numeric, and special characters. New passwords cannot contain leading or trailing whitespace.
+- **2-Tab Repository & Output Grouping**: Role-scoped repository tabs separate **All accessible** documents from **My projects** (`SALES`) or **Assigned projects** (`SA`/`HEAD_SA`), grouping official repository documents and approved milestone outputs with private version history, comments, ZIP archive export, and short-lived signed URLs (`phase10a5`, `phase29`, `phase32`).
+- **Project Name Resolution for `Shared internally`**: Items shared across projects (`SHARED_INTERNAL`) resolve and display their original source project name and customer metadata cleanly rather than falling back to placeholder text.
 
-Forgot-password responses are intentionally enumeration-safe: they do not reveal whether an account exists. Users are deactivated or reactivated through status management rather than relying on legacy deletion UI paths.
+### Notifications & SMTP Email (`nodemailer`)
 
-## Documents
-
-The document repository supports authenticated upload, project and optional milestone association, version history, comments, and HEAD_SA/SUPER_ADMIN review of submitted document versions. Metadata is stored in Supabase tables, while uploaded bytes are stored in the private `workflow-documents` bucket by default.
-
-The backend checks document and project access before issuing a short-lived signed download URL. Documents are not public.
-
-Document repository schema and bucket setup are provided by:
-
-```text
-backend/supabase/phase10a5-documents.sql
-```
-
-## Notifications
-
-In-app notifications are persisted per user and displayed through the authenticated notification bell. The system creates workflow-related notifications, supports marking individual or all notifications as read, and provides personal notification preferences.
-
-## Telegram Integration
-
-Telegram notifications extend the in-app notification system with per-user opt-in delivery.
-
-- Users link an account through a secure, one-time Telegram link token. Only its hash is stored.
-- Link tokens have a short lifetime and are replay-safe.
-- A Telegram account cannot be silently reassigned from one application user to another.
-- Users can enable or disable Telegram delivery in their personal notification settings.
-- Workflow notifications can be delivered through the Telegram Bot API, with delivery status tracked in the database.
-- Delivery failures are classified as `RETRYABLE`, `AMBIGUOUS`, or `TERMINAL`.
-- The retry worker performs bounded retries for safe retryable failures. Ambiguous outcomes are not automatically retried.
-- `SUPER_ADMIN` users can view Telegram delivery health. The UI has no manual retry control.
-
-The Telegram bot token and webhook secret are backend-only configuration. Do not expose them in frontend code, logs, documentation, or client responses.
+- **In-App, SMTP Email & Telegram**: In-app notifications (`phase10c1`) are paired with non-blocking, fail-safe SMTP email delivery via `nodemailer` (`email.service.ts` and `email-notification.service.ts`) and opt-in Telegram Bot notifications.
+- **Email Triggers**: Account onboarding, self-service password recovery, admin password resets, H-1 deadline reminders, Project Plan submissions/approvals/rejections (+ PIC assignment), output document submissions/approvals/revision requests, scope changes, and meeting/MoM events.
+- **Telegram Reliability**: Uses one-time hashed link tokens, delivery state tracking (`RETRYABLE`, `AMBIGUOUS`, `TERMINAL`), bounded automatic retries for safe retryable failures, and `SUPER_ADMIN` delivery-health visibility (`phase10c4a`–`phase10c7b`).
 
 ## Database Migrations
 
-SQL files under `backend/supabase/` are incremental migration and schema-history files. They are not applied automatically when the application starts.
+SQL files under `backend/supabase/` are incremental schema-history and operational scripts. They are **not** applied automatically on startup.
 
-Do not sort these filenames lexicographically and execute them blindly: names such as `phase10...` sort before `phase2...`. Apply migrations according to the relevant project phase and dependency order. Fresh-database ordering should be verified before production initialization.
+Do not sort filenames lexicographically and execute them blindly (`phase10...` sorts before `phase2...`). Always follow the phase order and check `*-preflight.sql` / `*-verify.sql` where provided. See [the database guide](backend/supabase/README.md) for the full phase breakdown through **Phase 54**.
 
-Foundational files include (see the [database guide](backend/supabase/README.md) for later phases through Phase 34):
-
-| Capability | Migration file |
+| Capability / Milestone | Migration file(s) |
 | --- | --- |
-| Project Plan approvals | `backend/supabase/phase10a-project-plan-approvals.sql` |
-| Document repository and private bucket | `backend/supabase/phase10a5-documents.sql` |
-| In-app notifications | `backend/supabase/phase10c1-notifications.sql` |
-| Telegram link tokens | `backend/supabase/phase10c4a-telegram-link-tokens.sql` |
-| Telegram delivery records | `backend/supabase/phase10c5-telegram-delivery.sql` |
-| Telegram identity uniqueness | `backend/supabase/phase10c6a-telegram-identity-uniqueness.sql` |
-| Telegram delivery reliability metadata | `backend/supabase/phase10c7a-telegram-delivery-reliability.sql` |
-| Telegram retry claim function | `backend/supabase/phase10c7b-telegram-retry-claim.sql` |
-| Phase 11A user security reconciliation | `backend/supabase/phase11a-auth-user-hardening.sql` |
-
-The Phase 11A migration reconciles the `public.users` fields `must_change_password` and `initial_password_sent_at` used by the current authentication and user-management flows.
+| Project Plan approvals & Documents repository | `phase10a-project-plan-approvals.sql`, `phase10a5-documents.sql` |
+| In-app notifications & Telegram delivery | `phase10c1-notifications.sql` through `phase10c7b-telegram-retry-claim.sql` |
+| Auth hardening, output documents, scope & sequential phases | `phase11a-auth-user-hardening.sql` through `phase35-parallel-work-and-outcome-evidence.sql` |
+| Output timeline, Project Meetings & MoM (3-layer RBAC) | `phase36-output-document-timeline.sql` through `phase41-meeting-minutes.sql` |
+| PIC carry-forward, stage evidence & direct tender results | `phase42-carry-phase-pic.sql` through `phase44-record-tender-result-directly.sql` |
+| H-1 deadline reminders & Edit Outputs scope changes | `phase45-deadline-reminders.sql`, `phase46-approved-scope-changes.sql` |
+| Google Calendar integration | `phase47-google-calendar.sql` |
+| 1-to-1 milestone mapping, `Tender Process` last order & `started_at` | `phase48-1to1-milestones.sql` through `phase53-pra-tender-1to1-and-started-at.sql` |
+| Composite & partial performance indexes | `phase54-performance-indexes.sql` |
 
 ## Environment Configuration
 
-Copy the templates and use placeholders appropriate to your environment. Do not commit `.env` files.
+Copy the templates and replace placeholders with values appropriate to your environment. Never commit `.env` files.
 
 ### Backend
 
@@ -145,11 +115,13 @@ Copy the templates and use placeholders appropriate to your environment. Do not 
 Copy-Item backend/.env.example backend/.env
 ```
 
-Current local development uses port `5000`:
+Must stay synchronized with [`backend/.env.example`](backend/.env.example):
 
 ```env
 PORT=5000
 NODE_ENV=development
+# false (default), loopback/linklocal/uniquelocal, hop count 0-10, or trusted IP/CIDR entries
+TRUST_PROXY=false
 CORS_ORIGIN=http://localhost:3000
 
 SUPABASE_URL=https://your-project.supabase.co
@@ -158,23 +130,33 @@ SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
 SUPABASE_DOCUMENT_BUCKET=workflow-documents
 
 APP_BASE_URL=http://localhost:3000
-PASSWORD_RESET_URL=http://localhost:3000/reset-password
-INTERNAL_EMAIL_DOMAIN=example.co.id
-DEFAULT_REGISTER_ROLE=SA
-
+# Set SMTP_ENABLED=true to enable real SMTP email delivery via nodemailer
+SMTP_ENABLED=false
 SMTP_HOST=smtp.example.internal
 SMTP_PORT=587
 SMTP_SECURE=false
-SMTP_USER=your-smtp-user
-SMTP_PASS=your-smtp-password
+SMTP_USER=
+SMTP_PASS=
 SMTP_FROM="Workflow Repository <no-reply@example.com>"
+PASSWORD_RESET_URL=http://localhost:3000/reset-password
+# Supports comma-separated domains (e.g. example.co.id,gmail.com) or * for any domain
+INTERNAL_EMAIL_DOMAIN=example.co.id
+DEFAULT_REGISTER_ROLE=SA
 
-TELEGRAM_BOT_USERNAME=your_bot_username
-TELEGRAM_BOT_TOKEN=your-telegram-bot-token
-TELEGRAM_WEBHOOK_SECRET=your-telegram-webhook-secret
+TELEGRAM_BOT_USERNAME=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+
+# Optional Google Calendar integration (backend only; see docs/google-calendar.md)
+GOOGLE_CALENDAR_CLIENT_ID=
+GOOGLE_CALENDAR_CLIENT_SECRET=
+GOOGLE_CALENDAR_REDIRECT_URI=http://localhost:3000/settings/google-calendar/callback
+GOOGLE_CALENDAR_APP_URL=http://localhost:3000
+# Generate 32 random bytes encoded as 64 hex characters. Keep stable and private.
+GOOGLE_CALENDAR_TOKEN_KEY=
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY`, SMTP credentials, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET` are backend-only secrets.
+`SUPABASE_SERVICE_ROLE_KEY`, SMTP credentials (`SMTP_USER`, `SMTP_PASS`), Google OAuth credentials (`GOOGLE_CALENDAR_CLIENT_SECRET`, `GOOGLE_CALENDAR_TOKEN_KEY`), `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET` are **backend-only secrets**.
 
 ### Frontend
 
@@ -182,11 +164,13 @@ TELEGRAM_WEBHOOK_SECRET=your-telegram-webhook-secret
 Copy-Item frontend/.env.example frontend/.env
 ```
 
+Must stay synchronized with [`frontend/.env.example`](frontend/.env.example):
+
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:5000/api
 ```
 
-Never add a Supabase service-role key, SMTP secret, Telegram bot token, or webhook secret to frontend environment files.
+Never add Supabase service-role keys, SMTP secrets, Google OAuth secrets, or Telegram tokens to frontend environment files.
 
 ## Local Development
 
@@ -212,11 +196,7 @@ Ensure `backend/.env` and `frontend/.env` are configured, then run:
 docker compose up --build
 ```
 
-The images use Node.js 22. Compose runs both services in production mode on ports 5000 and 3000. Environment files are loaded at runtime and excluded from the build contexts along with local dependencies and caches.
-
-The frontend API address is embedded at build time through `NEXT_PUBLIC_API_URL` in `docker-compose.yml`. Rebuild the frontend image after changing that address. The default `localhost` address is for a browser running on this computer.
-
-Camera sign-in currently requires the Windows Python/model runtime and development mode. Run that feature using the local development commands above. This Compose setup packages the production web frontend and API.
+The images use Node.js 22 and run both services in production mode on ports `5000` and `3000`. The frontend API address is embedded at build time through `NEXT_PUBLIC_API_URL` in `docker-compose.yml` (rebuild the frontend image after changing it). Camera sign-in requires development mode and the local Python/model runtime via Option 1.
 
 Default local addresses:
 
@@ -226,32 +206,38 @@ Default local addresses:
 
 ## Verification
 
-Run full monorepo verification directly from the root:
+Run the full monorepo check from the repository root:
 
 ```powershell
 npm.cmd run check
 ```
 
-Or individual checks:
+Or run individual root and per-package scripts:
 
 ```powershell
-npm.cmd run typecheck   # Typecheck both backend & frontend
-npm.cmd run lint        # Lint frontend code
-npm.cmd run test        # Run backend CI tests & frontend tests
-npm.cmd run build       # Build both backend & frontend bundles
-git diff --check        # Whitespace and conflict check
+npm.cmd run typecheck                 # Typecheck backend & frontend
+npm.cmd run lint                      # Lint frontend code (eslint src)
+npm.cmd run test                      # Run backend test:ci & frontend test suite
+npm.cmd run build                     # Build backend & frontend bundles
+
+npm.cmd --prefix backend run typecheck
+npm.cmd --prefix backend run test:ci  # Isolated CI suite (excludes 8 local Python/model tests)
+npm.cmd --prefix frontend run typecheck
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run test
+npm.cmd --prefix frontend run check   # typecheck + lint + test
+git diff --check                      # Whitespace and conflict check
 ```
 
 ## Security Notes
 
 - Never commit `.env` files, credentials, tokens, passwords, or webhook secrets.
-- Keep the Supabase service-role key, SMTP secrets, Telegram bot token, and Telegram webhook secret backend-only.
-- Do not log credentials, tokens, passwords, or signed document URLs.
-- Supabase document storage is private; download URLs are short-lived and issued after backend authorization.
-- Password reset responses avoid account enumeration.
-- Server-side role checks enforce authorization; frontend `RoleGuard` is not the security boundary.
-- Telegram identity linking prevents silent reassignment to another application user.
-- Ambiguous Telegram outcomes are not retried automatically when retrying could create duplicate delivery.
+- Keep `SUPABASE_SERVICE_ROLE_KEY`, SMTP secrets, Google Calendar OAuth secrets/keys, Telegram bot tokens, and webhook secrets backend-only.
+- Do not log credentials, temporary passwords, tokens, or signed document URLs.
+- Supabase document storage is private; signed download URLs are short-lived and issued only after backend access verification.
+- Password reset responses avoid account enumeration, and admin password reset preflights SMTP before changing user credentials.
+- Server-side role checks and PostgreSQL RPC guards enforce authorization; frontend `RoleGuard` is UI guidance, not the security boundary.
+- Telegram identity linking prevents silent reassignment to another application user, and ambiguous Telegram deliveries are not retried automatically.
 
 ## Production Readiness
 

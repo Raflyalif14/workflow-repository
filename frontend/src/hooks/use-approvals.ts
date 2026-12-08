@@ -99,6 +99,7 @@ export function useApprovalStats(enabled = true, poll = false) {
 
     staleTime: 30_000,
     refetchInterval: enabled && poll ? 60_000 : false,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
 }

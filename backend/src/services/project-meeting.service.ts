@@ -70,11 +70,17 @@ export async function mutateMeeting(projectId:string,actor:ProjectAccessActor,in
  if(!data.replayed){
   const action=review?parsed.action:'CREATE';
   const meetingTitle=(payload as any).title||data.meeting.title||'Meeting';
+  const note=review&&'note' in parsed?parsed.note:null;
+  const startsAt=(payload as any).startsAt||data.meeting.starts_at||null;
+  const location=(payload as any).location||data.meeting.location||null;
   await notifyProjectMeetingAction({
    project,
    meeting:{id:data.meeting.id,title:meetingTitle},
    action,
    actorUserId:actor.userId,
+   note,
+   startsAt,
+   location,
   });
   if(['APPROVE','APPROVE_RESCHEDULE','CANCEL'].includes(action)){
    void GoogleCalendarWorker.triggerNow();

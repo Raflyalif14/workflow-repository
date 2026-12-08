@@ -282,7 +282,6 @@ export function ProjectPhasesPanel({ project, role, userId }: { project: Project
   const [dialog, setDialog] = useState<'tender' | 'close' | null>(null);
   const [keys, setKeys] = useState<string[]>([]);
   const [error, setError] = useState(false);
-  const [deferred, setDeferred] = useState(false);
   const mutation = useContinueTenderPhase(project.id);
   const closeMutation = useClosePraTender(project.id);
   const active = project.phases?.find(phase => phase.id === project.active_phase_id)
@@ -414,48 +413,37 @@ export function ProjectPhasesPanel({ project, role, userId }: { project: Project
             </div>
 
             {canDecide ? (
-              <div className="mt-2 flex flex-col gap-2 pt-3 sm:flex-row sm:items-center sm:flex-wrap border-t border-primary/15">
-                <Button
-                  type="button"
-                  disabled={pending || closeMutation.isSuccess}
-                  onClick={() => openDialog('tender')}
-                  className="gap-2 shadow-xs"
-                >
-                  {translate('projectPhase.yes')}
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={pending || closeMutation.isSuccess}
-                  onClick={() => openDialog('close')}
-                  className="gap-2 bg-background hover:bg-muted/60"
-                >
-                  <CheckCircle2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                  {translate('projectPhase.no')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={pending || closeMutation.isSuccess}
-                  onClick={() => setDeferred(true)}
-                  className="gap-2 text-muted-foreground hover:text-foreground"
-                >
-                  <Clock3 className="h-4 w-4" aria-hidden="true" />
-                  {translate('projectPhase.undecided')}
-                </Button>
-              </div>
+              <>
+                <div className="mt-2 flex flex-col gap-2 pt-3 sm:flex-row sm:items-center sm:flex-wrap border-t border-primary/15">
+                  <Button
+                    type="button"
+                    disabled={pending || closeMutation.isSuccess}
+                    onClick={() => openDialog('tender')}
+                    className="gap-2 shadow-xs"
+                  >
+                    {translate('projectPhase.yes')}
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pending || closeMutation.isSuccess}
+                    onClick={() => openDialog('close')}
+                    className="gap-2 bg-background hover:bg-muted/60"
+                  >
+                    <CheckCircle2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                    {translate('projectPhase.no')}
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {translate('projectPhase.waitingDecision')}
+                </p>
+              </>
             ) : (
               <div className="mt-2 flex items-center gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
                 <Clock3 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{translate('projectPhase.waitingDecision')}</span>
               </div>
-            )}
-
-            {deferred && canDecide && (
-              <p role="status" className="mt-1 text-xs text-muted-foreground">
-                {translate('projectPhase.waitingDecision')}
-              </p>
             )}
           </div>
         </div>

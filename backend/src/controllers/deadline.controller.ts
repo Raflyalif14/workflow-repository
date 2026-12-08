@@ -2,6 +2,7 @@ import { businessRequestContext } from '../services/business-audit.service';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { DeadlineService } from '../services/deadline.service';
+import { HolidayService } from '../services/holiday.service';
 import { sendError, sendSuccess } from '../utils/response.util';
 import { CalculateDeadlineInput, SaveMilestoneDeadlineInput } from '../validators/deadline.validator';
 import { getRouteParam } from '../utils/request.util';
@@ -14,6 +15,15 @@ const sendDeadlineError = (res: Response, error: unknown, fallback: string, oper
 };
 
 export class DeadlineController {
+  static async listHolidays(_req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const holidays = await HolidayService.getActiveHolidays();
+      sendSuccess(res, 'Active holidays retrieved successfully', holidays);
+    } catch (error) {
+      sendDeadlineError(res, error, 'Failed to retrieve active holidays.', 'listHolidays');
+    }
+  }
+
   static async calculate(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       const input = req.body as CalculateDeadlineInput;

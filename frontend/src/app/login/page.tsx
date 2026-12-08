@@ -19,6 +19,8 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { FaceLogin } from "@/components/auth/face-login";
+import { extractLoginCredentials, resolveLoginErrorKey } from "@/lib/login-helpers";
+import type { TranslationKey } from "@/i18n";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -28,29 +30,31 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [nextPath, setNextPath] = useState("/");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<TranslationKey | "">("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const next = params.get("next");
-    if (next?.startsWith("/")) setNextPath(next);
+    setNextPath(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
   }, []);
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && !isSubmitting) {
       router.replace(user?.mustChangePassword ? "/change-password" : nextPath);
     }
-  }, [isAuthenticated, nextPath, router, user]);
+  }, [isAuthenticated, isSubmitting, nextPath, router, user]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
+    const credentials = extractLoginCredentials(event.currentTarget, email, password);
+    setEmail(credentials.email);
     setIsSubmitting(true);
 
     try {
-      const loggedInUser = await login({ email, password });
+      const loggedInUser = await login(credentials);
       router.replace(loggedInUser.mustChangePassword ? "/change-password" : nextPath);
     } catch (err) {
-      setError("auth.loginError");
+      setError(resolveLoginErrorKey(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -98,6 +102,7 @@ export default function LoginPage() {
                   <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     id="email"
+                    name="email"
                     type="email"
                     autoComplete="email"
                     value={email}
@@ -116,6 +121,7 @@ export default function LoginPage() {
                   <LockKeyhole className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     id="password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     value={password}
@@ -135,9 +141,9 @@ export default function LoginPage() {
               </div>
 
               {error && (
-                <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{t("auth.loginError")}</span>
+                  <span>{t(error)}</span>
                 </div>
               )}
 

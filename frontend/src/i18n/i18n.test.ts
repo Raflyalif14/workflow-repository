@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { en } from "./en";
 import { id } from "./id";
-import { DEFAULT_LANGUAGE, formatDate, formatNumber, getLanguageCacheKey, resolveLanguagePreference, setActiveLanguage, translate, translateOutputName, translateProjectStatus, translateRole, translateStoredError, translateStoredMessage } from "./index";
+import { DEFAULT_LANGUAGE, formatDate, formatNumber, getLanguageCacheKey, resolveLanguagePreference, setActiveLanguage, translate, translateCalendarEventStatus, translateOutputName, translateProjectStatus, translateRole, translateStoredError, translateStoredMessage } from "./index";
 import { SCENARIO_DOCUMENTS } from "../constants/scenarios";
 import { formatActivityAction } from "../lib/activity-timeline";
 import { resolveNextAction } from "../lib/workflow-ux-helpers";
@@ -36,6 +36,10 @@ for (const document of Object.values(SCENARIO_DOCUMENTS).flat()) {
   assert.notEqual(translateOutputName(document.key, document.name, "id"), document.key);
 }
 assert.equal(translateOutputName("custom_key", "Custom client name", "id"), "Custom client name");
+for (const status of ["CREATED", "IN_PROGRESS", "DRAFT", "NOT_STARTED", "IN_REVIEW", "REVISION_REQUIRED", "APPROVED"]) {
+  assert.notEqual(translateCalendarEventStatus(status, "en"), en.milestoneStatus.UNKNOWN, `EN calendar status ${status}`);
+  assert.notEqual(translateCalendarEventStatus(status, "id"), id.milestoneStatus.UNKNOWN, `ID calendar status ${status}`);
+}
 setActiveLanguage("en");
 const englishAction = formatActivityAction("PROJECT_CREATED");
 const project = { id: "p1", name: "Client Alpha", status: "ACTIVE", sales_id: "sales1" } as any;

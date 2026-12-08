@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { supabaseAdmin } from '../config/supabase';
 import { ApprovalOverviewService } from './approval-overview.service';
 import routes from '../routes/approval-overview.routes';
+import { clearAuthCache } from '../middlewares/auth.middleware';
 
 async function main() {
   const project: any = { id: 'p', name: 'User project', customer: 'Client', status: 'ACTIVE', is_postponed: false,
@@ -148,7 +149,10 @@ async function main() {
     result = await overview(); assert.equal(result.stats.pendingDocs, 270); assert.equal(result.stats.totalPending, 270); assert.equal(new Set(result.items.map(item => item.id)).size, 270);
     const app = express(); app.use('/api/approvals', routes); server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
     const address = server.address(); assert(address && typeof address !== 'string');
-    const request = () => fetch(`http://127.0.0.1:${address.port}/api/approvals/overview?role=HEAD_SA`, { headers: { authorization: 'Bearer local-fixture-only' } });
+    const request = () => {
+      clearAuthCache();
+      return fetch(`http://127.0.0.1:${address.port}/api/approvals/overview?role=HEAD_SA`, { headers: { authorization: 'Bearer local-fixture-only' } });
+    };
     for (const role of ['SALES', 'SA']) { profile.role = role; const before = reads; assert.equal((await request()).status, 403); assert.equal(reads, before); }
     profile.role = 'HEAD_SA'; profile.is_active = false; assert.equal((await request()).status, 401);
     profile.is_active = true; assert.equal((await request()).status, 200);

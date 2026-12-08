@@ -22,6 +22,11 @@ export function ActivityFilters({ draft, projects, onChange, onApply, onReset, d
 }) {
   const { t } = useLanguage();
   const hasDraft = Boolean(draft.projectId || draft.kind || draft.period !== "all");
+  const nameCounts = new Map<string, number>();
+  for (const project of projects) {
+    nameCounts.set(project.name, (nameCounts.get(project.name) ?? 0) + 1);
+  }
+  const sortedProjects = [...projects].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return <form aria-label={t("activityFilters.title")} className="border-b border-border bg-muted/20 px-4 py-4 sm:px-5" onSubmit={event => { event.preventDefault(); onApply(); }}>
     <div className="mb-3 flex items-center justify-between gap-3">
       <div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -38,7 +43,11 @@ export function ActivityFilters({ draft, projects, onChange, onApply, onReset, d
         <label htmlFor="activity-project" className={label}><FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />{t("activityFilters.project")}</label>
         <select id="activity-project" className={control} value={draft.projectId} disabled={disabled} onChange={event => onChange({ ...draft, projectId: event.target.value })}>
           <option value="">{t("activityFilters.allProjects")}</option>
-          {[...projects].sort((a, b) => a.name.localeCompare(b.name)).map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+          {sortedProjects.map(project => (
+            <option key={project.id} value={project.id}>
+              {(nameCounts.get(project.name) ?? 0) > 1 ? `${project.name} (${project.id.slice(0, 6)})` : project.name}
+            </option>
+          ))}
         </select>
       </div>
       <div className="min-w-0">

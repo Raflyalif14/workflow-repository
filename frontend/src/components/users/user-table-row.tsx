@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Power } from "lucide-react";
+import { KeyRound, Pencil, Power } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getIntlLocale, translate as translateI18n } from "@/i18n";
@@ -11,7 +11,9 @@ export interface UserTableRowProps {
   user: User;
   onEdit: (user: User) => void;
   onToggleStatus: (user: User) => void;
+  onResetPassword?: (user: User) => void;
   isStatusUpdating?: boolean;
+  isResettingPassword?: boolean;
   isCurrentUser?: boolean;
 }
 
@@ -19,7 +21,9 @@ export function UserTableRow({
   user,
   onEdit,
   onToggleStatus,
+  onResetPassword,
   isStatusUpdating = false,
+  isResettingPassword = false,
   isCurrentUser = false,
 }: UserTableRowProps) {
   const initials = (user.fullName || user.email || "?")
@@ -82,20 +86,32 @@ export function UserTableRow({
               {translateI18n("userPage.currentUser")}
             </span>
           ) : (
-            <Button
-              variant="ghost"
-              size="icon"
-              className={`h-8 w-8 transition-colors ${
-                user.isActive
-                  ? "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                  : "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 dark:hover:text-emerald-300"
-              }`}
-              title={translateI18n(user.isActive ? "userPage.deactivate" : "userPage.activate")}
-              disabled={isStatusUpdating}
-              onClick={() => onToggleStatus(user)}
-            >
-              <Power className="h-4 w-4" />
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10 dark:hover:text-amber-400"
+                title={translateI18n("userPage.resetPassword")}
+                aria-label={translateI18n("userPage.resetPassword")}
+                disabled={isStatusUpdating || isResettingPassword}
+                onClick={() => onResetPassword?.(user)}
+              >
+                <KeyRound className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={`h-8 w-8 transition-colors ${user.isActive
+                    ? "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                    : "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 dark:hover:text-emerald-300"
+                  }`}
+                title={translateI18n(user.isActive ? "userPage.deactivate" : "userPage.activate")}
+                disabled={isStatusUpdating || isResettingPassword}
+                onClick={() => onToggleStatus(user)}
+              >
+                <Power className="h-4 w-4" />
+              </Button>
+            </>
           )}
         </div>
       </td>

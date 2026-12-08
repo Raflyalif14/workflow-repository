@@ -58,7 +58,7 @@ async function run(): Promise<void> {
     assert(requestedNotifications.length === 1, 'Test 2: approve must request one SALES notification');
     assert(requestedNotifications[0].userId === 'sales-from-project', 'Test 2: approve recipient must be the project SALES owner');
     assert(requestedNotifications[0].type === 'PROJECT_PLAN_APPROVED' && requestedNotifications[0].actionUrl === '/projects/project-1', 'Test 2: approve notification content must target the project');
-    assert(projectPlanSource.includes('await notifyProjectPlanApproved(project);'), 'Test 2: approve workflow must trigger SALES notification');
+    assert(projectPlanSource.includes('await notifyProjectPlanApproved(project, note);'), 'Test 2: approve workflow must trigger SALES notification');
     console.log('Test 2 - Project plan approve requests a notification for the SALES owner: passed');
 
     requestedNotifications.length = 0;
@@ -66,7 +66,7 @@ async function run(): Promise<void> {
     assert(requestedNotifications.length === 1, 'Test 3: reject must request one SALES notification');
     assert(requestedNotifications[0].userId === 'sales-from-project', 'Test 3: reject recipient must be the project SALES owner');
     assert(requestedNotifications[0].type === 'PROJECT_PLAN_REJECTED' && requestedNotifications[0].message.includes('requires revision'), 'Test 3: reject notification must request revision');
-    assert(projectPlanSource.includes('await notifyProjectPlanRejected(project);'), 'Test 3: reject workflow must trigger SALES notification');
+    assert(projectPlanSource.includes('await notifyProjectPlanRejected(project, note);'), 'Test 3: reject workflow must trigger SALES notification');
     console.log('Test 3 - Project plan reject requests a notification for the SALES owner: passed');
 
     let notificationFailureLogged = false;

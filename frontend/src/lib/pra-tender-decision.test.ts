@@ -3,6 +3,8 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useClosePraTender, useContinueTenderPhase } from '@/hooks/use-projects';
+import { ProjectPhasesPanel } from '@/components/projects/project-phases-panel';
+import * as language from '@/components/i18n/language-provider';
 import { canContinueTenderPhase, isPraTenderDecisionPending, isProjectClosedAtPraTender, runConfirmedDecision } from './phase-review';
 import { getSalesDashboardItems } from './dashboard-ux';
 import { resolveNextAction } from './workflow-ux-helpers';
@@ -35,7 +37,7 @@ async function main() {
   const selectedKeys = ['arsitektur_sistem'];
   for (const locale of ['en', 'id'] as const) {
     setActiveLanguage(locale);
-    for (const key of ['question', 'yes', 'no', 'undecided', 'confirmClose', 'closed', 'closeFailed'] as const) assert(!translate(`projectPhase.${key}`).startsWith('projectPhase.'));
+    for (const key of ['question', 'yes', 'no', 'confirmClose', 'closed', 'closeFailed'] as const) assert(!translate(`projectPhase.${key}`).startsWith('projectPhase.'));
     assert.equal(formatActivityDescription('PRA_TENDER_DECIDED', 'CLOSE_PRA_TENDER'), translate('projectPhase.closed'));
     assert.deepEqual(selectedKeys, ['arsitektur_sistem'], 'Changing locale cannot replace scope state');
   }
@@ -74,6 +76,28 @@ async function main() {
     recorded.length = 0;
     await assert.rejects(yes.mutateAsync(selectedKeys)); assertRuntimeRefresh();
     assert.deepEqual(selectedKeys, ['arsitektur_sistem'], 'Conflict preserves selected scope');
+
+    // Render ProjectPhasesPanel in decision state (EN & ID): only 2 action buttons, no Not decided yet
+    const originalUseLanguage = language.useLanguage;
+    (language as any).useLanguage = () => ({ locale: 'en', t: (k: any) => translate(k) });
+    try {
+      for (const locale of ['en', 'id'] as const) {
+        setActiveLanguage(locale);
+        const panelHtml = renderToString(
+          createElement(QueryClientProvider, { client }, createElement(ProjectPhasesPanel, { project, role: 'SALES', userId: 'sales' }))
+        );
+        const buttonMatches = panelHtml.match(/<button\b/g) || [];
+        assert.equal(buttonMatches.length, 2, 'Pra-Tender decision card must render exactly 2 action buttons');
+        assert(panelHtml.includes(translate('projectPhase.yes')));
+        assert(panelHtml.includes(translate('projectPhase.no')));
+        assert(panelHtml.includes(translate('projectPhase.waitingDecision')));
+        assert(!panelHtml.includes('Not decided yet'));
+        assert(!panelHtml.includes('Belum memutuskan'));
+      }
+      setActiveLanguage('en');
+    } finally {
+      (language as any).useLanguage = originalUseLanguage;
+    }
   } finally { globalThis.fetch = originalFetch; client.clear(); }
   console.log('Pra-Tender decision eligibility, terminal task removal, EN/ID, cancellation and actual mutation refresh/error hooks passed.');
 }

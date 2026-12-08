@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import express from 'express';
+import { createServer } from 'node:http';
 import { supabaseAdmin as db } from '../config/supabase';
-import { calendarConfig,calendarScope,encryptToken,decryptToken,meetingEvent,completeGoogleConnection,beginGoogleConnection,connectionStatus,disconnectGoogle } from './google-calendar.service';
+import { calendarConfig, calendarScope, encryptToken, decryptToken, meetingEvent, completeGoogleConnection, beginGoogleConnection, connectionStatus, disconnectGoogle } from './google-calendar.service';
 import { GoogleCalendarWorker, synchronizeGoogleConnection } from './google-calendar.worker';
+import { createGoogleCalendarRouter } from '../routes/google-calendar.routes';
 
 async function main(){
  const saved={fetch:globalThis.fetch,from:db.from,rpc:db.rpc,env:{...process.env}};
@@ -54,8 +57,11 @@ async function main(){
    if(simulateLostInsert&&method==='POST'){simulateLostInsert=false;throw Error('simulated lost response');}
    return new Response(JSON.stringify({id:body?.id||'app-calendar'}),{status:200});
   }) as typeof fetch;
-  const connect=await beginGoogleConnection(user),authUrl=new URL(connect.url),state=authUrl.searchParams.get('state')!;
+  const connectNoHint=await beginGoogleConnection(user,'   ');
+  assert.equal(new URL(connectNoHint.url).searchParams.get('login_hint'),null,'Blank login_hint must be omitted');
+  const connect=await beginGoogleConnection(user,'  alip@example.com  '),authUrl=new URL(connect.url),state=authUrl.searchParams.get('state')!;
   assert.equal(authUrl.searchParams.get('scope'),calendarScope);assert.equal(authUrl.searchParams.get('access_type'),'offline');assert(authUrl.searchParams.get('code_challenge'));
+  assert.equal(authUrl.searchParams.get('login_hint'),'alip@example.com','Authorization URL must include trimmed login_hint');
   await assert.rejects(completeGoogleConnection('wrong-user','code',state),(e:any)=>e.code==='GOOGLE_STATE_INVALID');
   assert.equal(calls.length,0,'A wrong actor/state cannot exchange a Google code');
   await completeGoogleConnection(user,'code',state);
@@ -79,77 +85,103 @@ async function main(){
   assert(calls.some(c=>c.method==='DELETE'&&c.url.endsWith('/calendars/app-calendar')));
   assert(!connectionExists);
 
-  // Worker disconnect must still clean up local connection if Google returns HTTP 500 or network timeout.
-  connectionExists=true;
-  const okFetch=globalThis.fetch;
-  globalThis.fetch=(async()=>new Response(JSON.stringify({error:'internal'}),{status:500})) as typeof fetch;
-  await synchronizeGoogleConnection({...connection,status:'DISCONNECTING',lease_id:'lease'});
-  assert(!connectionExists,'Worker disconnect must delete local connection even on non-404 Google errors');
+    // Worker disconnect must still clean up local connection if Google returns HTTP 500 or network timeout.
+    connectionExists = true;
+    const okFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'internal' }), { status: 500 })) as typeof fetch;
+    await synchronizeGoogleConnection({ ...connection, status: 'DISCONNECTING', lease_id: 'lease' });
+    assert(!connectionExists, 'Worker disconnect must delete local connection even on non-404 Google errors');
 
-  // Direct disconnectGoogle must perform best-effort remote cleanup and immediately reset to NOT_CONNECTED even when Google fails.
-  connectionExists=true;
-  globalThis.fetch=(async()=>{throw Error('offline');}) as typeof fetch;
-  const disconnected=await disconnectGoogle(user);
-  assert.equal(disconnected.status,'NOT_CONNECTED');
-  assert(!connectionExists,'disconnectGoogle must remove stuck local connection even if Google API fails');
-  assert.equal((await connectionStatus(user)).status,'NOT_CONNECTED');
-  const reconnected=await beginGoogleConnection(user);
-  assert(reconnected.url.includes('accounts.google.com'),'User can immediately reconnect after disconnect');
-  globalThis.fetch=okFetch;
+    // Direct disconnectGoogle must perform best-effort remote cleanup and immediately reset to NOT_CONNECTED even when Google fails.
+    connectionExists = true;
+    globalThis.fetch = (async () => { throw Error('offline'); }) as typeof fetch;
+    const disconnected = await disconnectGoogle(user);
+    assert.equal(disconnected.status, 'NOT_CONNECTED');
+    assert(!connectionExists, 'disconnectGoogle must remove stuck local connection even if Google API fails');
+    assert.equal((await connectionStatus(user)).status, 'NOT_CONNECTED');
+    const reconnected = await beginGoogleConnection(user);
+    assert(reconnected.url.includes('accounts.google.com'), 'User can immediately reconnect after disconnect');
+    globalThis.fetch = okFetch;
 
-  // GoogleCalendarWorker.triggerNow resets cooldown, prevents concurrent ticks, coalesces in-flight updates, and fails safely.
-  let claimCalls=0,activeSyncs=0,maxConcurrent=0,releaseSlowClaim!:()=>void;
-  const originalRpc=db.rpc,originalFrom=db.from,originalErr=console.error;
-  connectionExists=true;connection.status='CONNECTED';connection.next_attempt_at='2099-01-01T00:00:00Z';
-  let slowMode=false;
-  (db as any).rpc=(name:string,args:any)=>{
-   if(name==='claim_google_calendar_connection'){
-    claimCalls+=1;
-    const due=Date.parse(connection.next_attempt_at)<=Date.now();
-    if(claimCalls===1&&slowMode){
-     return new Promise(resolve=>{releaseSlowClaim=()=>{resolve({data:[{...connection,lease_id:'lease'}],error:null});};});
-    }
-    if(due&&claimCalls%2===1){return Promise.resolve({data:[{...connection,lease_id:'lease'}],error:null});}
-    return Promise.resolve({data:[],error:null});
-   }
-   return originalRpc(name,args);
-  };
-  const origSyncFetch=globalThis.fetch;
-  globalThis.fetch=(async(url:any,options:any={})=>{
-   if(String(url).includes('/events')){
-    activeSyncs+=1;maxConcurrent=Math.max(maxConcurrent,activeSyncs);
-    try{return await origSyncFetch(url,options);}finally{activeSyncs-=1;}
-   }
-   return origSyncFetch(url,options);
-  }) as typeof fetch;
+    // GoogleCalendarWorker.triggerNow resets cooldown, prevents concurrent ticks, coalesces in-flight updates, and fails safely.
+    let claimCalls = 0, activeSyncs = 0, maxConcurrent = 0, releaseSlowClaim!: () => void;
+    const originalRpc = db.rpc, originalFrom = db.from, originalErr = console.error;
+    connectionExists = true; connection.status = 'CONNECTED'; connection.next_attempt_at = '2099-01-01T00:00:00Z';
+    let slowMode = false;
+    (db as any).rpc = (name: string, args: any) => {
+      if (name === 'claim_google_calendar_connection') {
+        claimCalls += 1;
+        const due = Date.parse(connection.next_attempt_at) <= Date.now();
+        if (claimCalls === 1 && slowMode) {
+          return new Promise(resolve => { releaseSlowClaim = () => { resolve({ data: [{ ...connection, lease_id: 'lease' }], error: null }); }; });
+        }
+        if (due && claimCalls % 2 === 1) { return Promise.resolve({ data: [{ ...connection, lease_id: 'lease' }], error: null }); }
+        return Promise.resolve({ data: [], error: null });
+      }
+      return originalRpc(name, args);
+    };
+    const origSyncFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: any, options: any = {}) => {
+      if (String(url).includes('/events')) {
+        activeSyncs += 1; maxConcurrent = Math.max(maxConcurrent, activeSyncs);
+        try { return await origSyncFetch(url, options); } finally { activeSyncs -= 1; }
+      }
+      return origSyncFetch(url, options);
+    }) as typeof fetch;
 
-  // Immediate trigger resets future next_attempt_at and pushes changed/newly approved meetings right away.
-  desired=[{...meeting,id:'meeting-instant',title:'Instant Meeting'}];calls.length=0;claimCalls=0;
-  await GoogleCalendarWorker.triggerNow(user);
-  assert(Date.parse(connection.next_attempt_at)<=Date.now()+65000);
-  assert(claimCalls>=1,'triggerNow invokes worker claim immediately');
-  assert(calls.some(c=>c.method==='POST'&&c.url.includes('/events')&&c.body?.summary?.includes('Instant Meeting')),'triggerNow syncs newly approved meeting immediately');
+    // Immediate trigger resets future next_attempt_at and pushes changed/newly approved meetings right away.
+    desired = [{ ...meeting, id: 'meeting-instant', title: 'Instant Meeting' }]; calls.length = 0; claimCalls = 0;
+    await GoogleCalendarWorker.triggerNow(user);
+    assert(Date.parse(connection.next_attempt_at) <= Date.now() + 65000);
+    assert(claimCalls >= 1, 'triggerNow invokes worker claim immediately');
+    assert(calls.some(c => c.method === 'POST' && c.url.includes('/events') && c.body?.summary?.includes('Instant Meeting')), 'triggerNow syncs newly approved meeting immediately');
 
-  // Coalesced rerun when triggered while tick() is already in-flight.
-  desired=[{...meeting,id:'meeting-inflight',title:'Inflight Meeting'}];
-  slowMode=true;claimCalls=0;
-  const inflightTick=GoogleCalendarWorker.tick();
-  await new Promise(resolve=>setImmediate(resolve));
-  await GoogleCalendarWorker.triggerNow(user);
-  assert.equal(claimCalls,1,'In-flight guard must prevent concurrent claim executions');
-  releaseSlowClaim();
-  await inflightTick;
-  assert(claimCalls>=2,'Pending trigger must run once active tick completes');
-  assert.equal(maxConcurrent,1,'Worker must never execute concurrent calendar syncs');
-  assert(calls.some(c=>c.method==='POST'&&c.url.includes('/events')&&c.body?.summary?.includes('Inflight Meeting')),'Follow-up tick syncs meeting approved while worker was busy');
+    // Coalesced rerun when triggered while tick() is already in-flight.
+    desired = [{ ...meeting, id: 'meeting-inflight', title: 'Inflight Meeting' }];
+    slowMode = true; claimCalls = 0;
+    const inflightTick = GoogleCalendarWorker.tick();
+    await new Promise(resolve => setImmediate(resolve));
+    await GoogleCalendarWorker.triggerNow(user);
+    assert.equal(claimCalls, 1, 'In-flight guard must prevent concurrent claim executions');
+    releaseSlowClaim();
+    await inflightTick;
+    assert(claimCalls >= 2, 'Pending trigger must run once active tick completes');
+    assert.equal(maxConcurrent, 1, 'Worker must never execute concurrent calendar syncs');
+    assert(calls.some(c => c.method === 'POST' && c.url.includes('/events') && c.body?.summary?.includes('Inflight Meeting')), 'Follow-up tick syncs meeting approved while worker was busy');
 
-  // Safe error isolation when storage fails during triggerNow.
-  console.error=()=>{};
-  (db as any).from=()=>{throw Error('db offline');};
-  await GoogleCalendarWorker.triggerNow(user);
-  (db as any).from=originalFrom;(db as any).rpc=originalRpc;globalThis.fetch=origSyncFetch;console.error=originalErr;
+    // Safe error isolation when storage fails during triggerNow.
+    console.error = () => { };
+    (db as any).from = () => { throw Error('db offline'); };
+    await GoogleCalendarWorker.triggerNow(user);
+    (db as any).from = originalFrom; (db as any).rpc = originalRpc; globalThis.fetch = origSyncFetch; console.error = originalErr;
 
-  console.log('PASS OAuth actor/state/replay, encrypted credentials, meeting sync, reschedule, cancellation, retry identity and disconnect');
- }finally{globalThis.fetch=saved.fetch;db.from=saved.from;db.rpc=saved.rpc;for(const key of Object.keys(process.env))if(!(key in saved.env))delete process.env[key];Object.assign(process.env,saved.env);}
+  // Route integration check: POST /connect forwards trimmed actor.email as login_hint, while callback still accepts any Google account.
+  connectionExists=false;oauth=null;oauthConsumed=false;
+  const origTriggerNow=GoogleCalendarWorker.triggerNow;
+  GoogleCalendarWorker.triggerNow=async()=>{};
+  const app=express();
+  app.use(express.json());
+  app.use('/api/google-calendar',createGoogleCalendarRouter((req:any,_res,next)=>{
+   req.user={userId:user,email:'  sales.owner@company.id  ',role:'SALES',fullName:'Sales Owner',isActive:true,must_change_password:false,mustChangePassword:false};
+   next();
+  }));
+  const server=createServer(app);
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const address=server.address() as any;
+  const baseUrl=`http://127.0.0.1:${address.port}/api/google-calendar`;
+  try{
+   const connectRes=await saved.fetch(`${baseUrl}/connect`,{method:'POST'}).then(r=>r.json()) as any;
+   const routeUrl=new URL(connectRes.data.url);
+   assert.equal(routeUrl.searchParams.get('login_hint'),'sales.owner@company.id','POST /connect must attach logged-in user email as login_hint');
+   const routeState=routeUrl.searchParams.get('state')!;
+   const completeRes=await saved.fetch(`${baseUrl}/complete`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:'different-google-account-code',state:routeState})}).then(r=>r.json()) as any;
+   assert.equal(completeRes.data.connected,true,'Callback must still allow connecting any chosen Google account');
+  }finally{
+   GoogleCalendarWorker.triggerNow=origTriggerNow;
+   await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));
+  }
+
+    console.log('PASS OAuth actor/state/replay, encrypted credentials, meeting sync, reschedule, cancellation, retry identity and disconnect');
+  } finally { globalThis.fetch = saved.fetch; db.from = saved.from; db.rpc = saved.rpc; for (const key of Object.keys(process.env)) if (!(key in saved.env)) delete process.env[key]; Object.assign(process.env, saved.env); }
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+main().catch(error => { console.error(error); process.exitCode = 1; });

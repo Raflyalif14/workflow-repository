@@ -13,7 +13,12 @@ import {
   UserRole,
 } from '../validators/auth.validator';
 import { EmailService, InitialPasswordEmailInput, PasswordResetEmailInput } from './email.service';
-import type { VerifiedProfileRow } from '../middlewares/auth.middleware';
+import {
+  invalidateAuthCacheByToken,
+  invalidateAuthCacheByUserId,
+  type VerifiedProfileRow,
+} from '../middlewares/auth.middleware';
+import { AuthRequestError, authUnavailable } from '../utils/auth-error';
 
 const toProfile = (row: any) => ({
   id: row.id,
@@ -105,6 +110,18 @@ export type LanguagePreferenceDependencies = {
   updatePreferredLanguage: (userId: string, language: PreferredLanguage) => Promise<unknown>;
 };
 
+export type LoginDependencies = {
+  signInWithPassword: (input: LoginInput) => Promise<{
+    session: { access_token: string; refresh_token: string } | null;
+    user: { id: string } | null;
+    error: { status?: number; code?: string; name?: string; message?: string } | null;
+  }>;
+  getPublicUserById: (userId: string) => Promise<{
+    row: any | null;
+    error: { code?: string; message?: string } | null;
+  }>;
+};
+
 const passwordChars = {
   uppercase: 'ABCDEFGHJKLMNPQRSTUVWXYZ',
   lowercase: 'abcdefghijkmnopqrstuvwxyz',
@@ -164,9 +181,14 @@ export function normalizeRegisterEmail(email: string) {
 }
 
 export function validateInternalEmailDomain(email: string, internalEmailDomain: string) {
-  const normalizedDomain = internalEmailDomain.trim().toLowerCase();
-  if (!normalizedDomain) throw new Error('INTERNAL_EMAIL_DOMAIN is required');
-  return normalizeRegisterEmail(email).endsWith(`@${normalizedDomain}`);
+  const allowedDomains = internalEmailDomain
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase().replace(/^@+/, ''))
+    .filter(Boolean);
+  if (allowedDomains.length === 0) throw new Error('INTERNAL_EMAIL_DOMAIN is required');
+  if (allowedDomains.includes('*')) return true;
+  const normalizedEmail = normalizeRegisterEmail(email);
+  return allowedDomains.some((domain) => normalizedEmail.endsWith(`@${domain}`));
 }
 
 export function parseDefaultRegisterRole(role: string): UserRole {
@@ -220,6 +242,68 @@ export function buildLoginResult(row: any, session: { access_token: string; refr
     accessToken: session.access_token,
     refreshToken: session.refresh_token,
   };
+}
+
+function isTransientAuthProviderError(error: { status?: number; code?: string; name?: string; message?: string }) {
+  const status = typeof error.status === 'number' ? error.status : Number(error.status);
+  const name = String(error.name || '');
+  const message = String(error.message || '').toLowerCase();
+  if (name === 'AuthRetryableFetchError') return true;
+  if (Number.isFinite(status) && (status === 0 || status >= 500)) return true;
+  if (!Number.isFinite(status) && (
+    message.includes('fetch') ||
+    message.includes('network') ||
+    message.includes('timeout') ||
+    message.includes('timed out') ||
+    message.includes('econn') ||
+    message.includes('enotfound')
+  )) {
+    return true;
+  }
+  return false;
+}
+
+export async function loginWithDependencies(input: LoginInput, deps: LoginDependencies) {
+  let signInResult: Awaited<ReturnType<LoginDependencies['signInWithPassword']>>;
+  try {
+    signInResult = await deps.signInWithPassword(input);
+  } catch {
+    throw authUnavailable();
+  }
+
+  if (signInResult.error) {
+    const status = typeof signInResult.error.status === 'number'
+      ? signInResult.error.status
+      : Number(signInResult.error.status);
+    if (status === 429) {
+      throw new AuthRequestError(429, 'AUTH_RATE_LIMITED', 'Too many requests. Please try again later.');
+    }
+    if (isTransientAuthProviderError(signInResult.error)) {
+      throw authUnavailable();
+    }
+    throw new AuthRequestError(401, 'AUTH_INVALID_CREDENTIALS', 'Invalid email or password');
+  }
+
+  if (!signInResult.session || !signInResult.user) {
+    throw authUnavailable();
+  }
+
+  let profileResult: Awaited<ReturnType<LoginDependencies['getPublicUserById']>>;
+  try {
+    profileResult = await deps.getPublicUserById(signInResult.user.id);
+  } catch {
+    throw authUnavailable();
+  }
+
+  if (profileResult.error && profileResult.error.code !== 'PGRST116') {
+    throw authUnavailable();
+  }
+
+  if (!profileResult.row || !profileResult.row.is_active) {
+    throw new AuthRequestError(401, 'AUTH_ACCOUNT_INACTIVE', 'User account is inactive or profile is missing');
+  }
+
+  return buildLoginResult(profileResult.row, signInResult.session);
 }
 
 export async function registerUserWithDependencies(input: RegisterInput, deps: RegisterDependencies) {
@@ -438,11 +522,30 @@ export class AuthService {
   }
 
   static async login(input: LoginInput) {
-    const { data, error } = await supabaseAuth.auth.signInWithPassword(input);
-    if (error || !data.session || !data.user) throw new Error('Invalid email or password');
-    const { data: row, error: profileError } = await supabaseAdmin.from('users').select('*').eq('id', data.user.id).single();
-    if (profileError || !row || !row.is_active) throw new Error('User account is inactive or profile is missing');
-    return buildLoginResult(row, data.session);
+    return loginWithDependencies(input, {
+      signInWithPassword: async (credentials) => {
+        const { data, error } = await supabaseAuth.auth.signInWithPassword(credentials);
+        return {
+          session: data?.session ? { access_token: data.session.access_token, refresh_token: data.session.refresh_token } : null,
+          user: data?.user ? { id: data.user.id } : null,
+          error: error
+            ? {
+                status: typeof (error as any).status === 'number' ? (error as any).status : undefined,
+                code: typeof (error as any).code === 'string' ? (error as any).code : undefined,
+                name: typeof (error as any).name === 'string' ? (error as any).name : undefined,
+                message: typeof error.message === 'string' ? error.message : undefined,
+              }
+            : null,
+        };
+      },
+      getPublicUserById: async (userId) => {
+        const { data, error } = await supabaseAdmin.from('users').select('*').eq('id', userId).single();
+        return {
+          row: data ?? null,
+          error: error ? { code: error.code, message: error.message } : null,
+        };
+      },
+    });
   }
 
   static async changeInitialPassword(userId: string, input: ChangeInitialPasswordInput) {
@@ -466,6 +569,7 @@ export class AuthService {
           .from('users')
           .update({ must_change_password: false })
           .eq('id', id);
+        if (!error) invalidateAuthCacheByUserId(id);
 
         if (error) {
           console.warn('Failed to update must_change_password after authentication password change.');
@@ -489,6 +593,7 @@ export class AuthService {
       updateAuthPassword: async (id, newPassword) => {
         const { error } = await supabaseAdmin.auth.admin.updateUserById(id, { password: newPassword });
         if (error) throw new Error('Failed to update authentication password.');
+        invalidateAuthCacheByUserId(id);
       },
     });
   }
@@ -556,6 +661,7 @@ export class AuthService {
           .eq('id', userId);
 
         if (error) throw new Error(error.message);
+        invalidateAuthCacheByUserId(userId);
       },
     });
   }
@@ -584,13 +690,14 @@ export class AuthService {
           .select('preferred_language')
           .single();
         if (error || !data) throw new Error('Failed to update language preference.');
+        invalidateAuthCacheByUserId(id);
         return data.preferred_language;
       },
     });
   }
 
   static async logout(accessToken: string) {
-    if (accessToken) await supabaseAdmin.auth.admin.signOut(accessToken);
+    if (accessToken) { invalidateAuthCacheByToken(accessToken); await supabaseAdmin.auth.admin.signOut(accessToken); }
     return { success: true };
   }
 }

@@ -4,7 +4,10 @@ Mulai dari daftar ini; tidak perlu membaca seluruh folder. Berkas tes, gambar, d
 
 | Kebutuhan | Buka |
 | --- | --- |
-| Struktur aplikasi dan cara menjalankan | [README utama](../README.md) |
+| Struktur aplikasi, daftar fitur terbaru, & konfigurasi `.env` | [README utama](../README.md) |
+| Integrasi Google Calendar (OAuth, instant sync & worker) | [Panduan Google Calendar](google-calendar.md) |
+| Meeting project, reschedule, MoM, dan kalender pekerjaan | [Meeting & kalender project](project-meetings-calendar-2026-11-04.md) |
+| Pengingat deadline H-1 (in-app, Telegram & email) | [Pengingat deadline](deadline-reminders.md) |
 | Penyesuaian workflow, milestone paralel, dan bukti outcome | [Workflow 22-29 Oktober 2026](workflow-requirements-2026-10-22.md) |
 | Dukungan tema gelap (Dark mode) | [Dark mode 22 Oktober 2026](dark-mode-2026-10-22.md) |
 | Penyelarasan ringkasan dashboard dan pipeline | [Ringkasan dashboard 22 Oktober 2026](dashboard-summary-alignment-2026-10-22.md) |

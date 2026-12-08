@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { useAuth } from "@/components/auth/auth-provider";
+import { useAuth, useOptionalAuth } from "@/components/auth/auth-provider";
 import { getAuthSession } from "@/lib/auth";
 import { createProjectCreateRequest, type ProjectCreateInput } from "@/lib/project-create-request";
 import { useBusinessRequest } from "./use-business-request";
@@ -106,20 +106,29 @@ export function projectListQueryOptions(filters: ProjectFilters = {}) {
   };
 }
 
+function useAuthReady(): boolean {
+  const auth = useOptionalAuth();
+  if (!auth) return true;
+  return !auth.isLoading && Boolean(auth.user);
+}
+
 export function useProjects(filters: ProjectFilters = {}) {
   return useQuery<ProjectsResponse>(projectListQueryOptions(filters));
 }
 
 export function useProject(id: string, options: { includeActivity?: boolean } = {}) {
   const queryClient = useQueryClient();
+  const authReady = useAuthReady();
   const includeActivity = options.includeActivity !== false;
   return useQuery<Project>({
     queryKey: includeActivity ? projectKeys.detail(id) : projectKeys.detailWithoutActivity(id),
-    queryFn: () => apiClient<Project>(`/projects/${id}${includeActivity ? '' : '?include_activity=false'}`),
-    enabled: Boolean(id),
+    queryFn: ({ signal }) =>
+      apiClient<Project>(`/projects/${id}${includeActivity ? '' : '?include_activity=false'}`, { signal }),
+    enabled: Boolean(id) && authReady,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     initialData: () => {
+      if (!authReady) return undefined;
       const queries = queryClient.getQueriesData<ProjectsResponse>({ queryKey: projectKeys.all() });
       for (const [, data] of queries) {
         if (data?.projects) {
@@ -134,9 +143,11 @@ export function useProject(id: string, options: { includeActivity?: boolean } = 
 }
 
 export function useScenarios() {
+  const authReady = useAuthReady();
   return useQuery<Scenario[]>({
     queryKey: ["scenarios"],
-    queryFn: () => apiClient<Scenario[]>("/scenarios"),
+    queryFn: ({ signal }) => apiClient<Scenario[]>("/scenarios", { signal }),
+    enabled: authReady,
   });
 }
 
@@ -247,20 +258,22 @@ export function useRetryProjectCompletion(projectId: string) {
 }
 
 export function useProjectPlanApproval(projectId: string) {
+  const authReady = useAuthReady();
   return useQuery<ProjectPlanApproval | null>({
     queryKey: projectKeys.planApproval(projectId),
-    queryFn: () => apiClient<ProjectPlanApproval | null>(`/projects/${projectId}/plan-approval`),
-    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => apiClient<ProjectPlanApproval | null>(`/projects/${projectId}/plan-approval`, { signal }),
+    enabled: Boolean(projectId) && authReady,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
 }
 
 export function useProjectPlanApprovalHistory(projectId: string) {
+  const authReady = useAuthReady();
   return useQuery<ProjectPlanApproval[]>({
     queryKey: projectKeys.planApprovalHistory(projectId),
-    queryFn: () => apiClient<ProjectPlanApproval[]>(`/projects/${projectId}/plan-approval-history`),
-    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => apiClient<ProjectPlanApproval[]>(`/projects/${projectId}/plan-approval-history`, { signal }),
+    enabled: Boolean(projectId) && authReady,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
@@ -330,26 +343,28 @@ export function useReviewProjectPlan(projectId?: string) {
 }
 
 export function useProjectActivities(projectId: string) {
+  const authReady = useAuthReady();
   return useInfiniteQuery({
     queryKey: projectKeys.activities(projectId),
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => {
+    queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ limit: "25" });
       if (pageParam) params.set("cursor", pageParam);
-      return apiClient<ProjectActivityPage>(`/projects/${projectId}/activities?${params.toString()}`);
+      return apiClient<ProjectActivityPage>(`/projects/${projectId}/activities?${params.toString()}`, { signal });
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && authReady,
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
 }
 
 export function useProjectDeletionPreview(projectId: string, enabled = true) {
+  const authReady = useAuthReady();
   return useQuery<ProjectDeletionPreview>({
     queryKey: ["project-deletion-preview", projectId],
-    queryFn: () => apiClient<ProjectDeletionPreview>(`/projects/${projectId}/deletion-preview`),
-    enabled: Boolean(projectId) && enabled,
+    queryFn: ({ signal }) => apiClient<ProjectDeletionPreview>(`/projects/${projectId}/deletion-preview`, { signal }),
+    enabled: Boolean(projectId) && enabled && authReady,
     staleTime: 0,
   });
 }
@@ -376,10 +391,11 @@ export function useDeleteProject(projectId: string) {
 }
 
 export function useSolutionArchitects(enabled = true) {
+  const authReady = useAuthReady();
   return useQuery<SolutionArchitectOption[]>({
     queryKey: assignmentKeys.solutionArchitects(),
-    queryFn: () => apiClient<SolutionArchitectOption[]>("/users/solution-architects"),
-    enabled,
+    queryFn: ({ signal }) => apiClient<SolutionArchitectOption[]>("/users/solution-architects", { signal }),
+    enabled: enabled && authReady,
   });
 }
 
@@ -401,50 +417,55 @@ export function useAssignPic(projectId: string) {
 }
 
 export function useAssignmentHistory(projectId: string) {
+  const authReady = useAuthReady();
   return useQuery<AssignmentHistoryItem[]>({
     queryKey: projectKeys.assignmentHistory(projectId),
-    queryFn: () => apiClient(`/projects/${projectId}/assignments`),
-    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => apiClient(`/projects/${projectId}/assignments`, { signal }),
+    enabled: Boolean(projectId) && authReady,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
 }
 
 export function useProjectMilestones(projectId: string) {
+  const authReady = useAuthReady();
   return useQuery<ProjectMilestonePhase4[]>({
     queryKey: projectKeys.milestones(projectId),
-    queryFn: () => apiClient<ProjectMilestonePhase4[]>(`/projects/${projectId}/milestones`),
-    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => apiClient<ProjectMilestonePhase4[]>(`/projects/${projectId}/milestones`, { signal }),
+    enabled: Boolean(projectId) && authReady,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
 }
 
 export function useProjectProgress(projectId: string) {
+  const authReady = useAuthReady();
   return useQuery<{ completed: number; total: number; percentage: number }>({
     queryKey: projectKeys.progress(projectId),
-    queryFn: () => apiClient<{ completed: number; total: number; percentage: number }>(`/projects/${projectId}/progress`),
-    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => apiClient<{ completed: number; total: number; percentage: number }>(`/projects/${projectId}/progress`, { signal }),
+    enabled: Boolean(projectId) && authReady,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
 }
 
 export function useMyAssignedProjects(enabled = true) {
+  const authReady = useAuthReady();
   return useQuery<Project[]>({
     queryKey: assignmentKeys.myAssignedProjects(),
-    queryFn: () => apiClient<Project[]>("/me/assigned-projects"),
-    enabled,
+    queryFn: ({ signal }) => apiClient<Project[]>("/me/assigned-projects", { signal }),
+    enabled: enabled && authReady,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
 }
 
 export function useMyAssignedMilestones(enabled = true) {
+  const authReady = useAuthReady();
   return useQuery<AssignedMilestone[]>({
     queryKey: assignmentKeys.myAssignedMilestones(),
-    queryFn: () => apiClient<AssignedMilestone[]>("/me/assigned-milestones"),
-    enabled,
+    queryFn: ({ signal }) => apiClient<AssignedMilestone[]>("/me/assigned-milestones", { signal }),
+    enabled: enabled && authReady,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
@@ -490,5 +511,16 @@ export function useClosePraTender(projectId: string) {
     },
     // A concurrent Yes/No may have committed elsewhere; re-read rather than assume success.
     onError: () => { invalidateProjectRuntime(queryClient, projectId); },
+  });
+}
+
+export function useActiveHolidays(enabled = true) {
+  const authReady = useAuthReady();
+  return useQuery<string[]>({
+    queryKey: ["deadlines", "holidays"],
+    queryFn: ({ signal }) => apiClient<string[]>("/deadlines/holidays", { signal }),
+    enabled: enabled && authReady,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }

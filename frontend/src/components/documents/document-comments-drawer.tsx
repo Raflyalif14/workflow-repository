@@ -165,15 +165,23 @@ export function DocumentCommentsDrawer({
               <DialogDescription className="mt-1 text-xs leading-5">
                 {currentDocument.project ? (
                   <>
-                    <Link
-                      href={`/projects/${currentDocument.project.id}`}
-                      className="font-medium text-foreground hover:text-primary"
-                    >
-                      {currentDocument.project.name}
-                    </Link>
+                    {currentDocument.canReadProject !== false ? (
+                      <Link
+                        href={`/projects/${currentDocument.project.id}`}
+                        className="font-medium text-foreground hover:text-primary"
+                      >
+                        {currentDocument.project.name}
+                      </Link>
+                    ) : (
+                      <span className="font-medium text-foreground">
+                        {currentDocument.project.name}
+                      </span>
+                    )}
                     {currentDocument.milestone
                       ? ` · ${translateI18n("documentPage.stage", { number: currentDocument.milestone.orderIndex })}: ${currentDocument.milestone.name}`
-                      : ""}
+                      : currentDocument.canReadProject === false
+                        ? ` · ${translateI18n("documentAccess.projectPrivate")}`
+                        : ""}
                   </>
                 ) : (
                   translateI18n(currentDocument.canReadProject === false ? "documentAccess.projectPrivate" : "documentDialog.projectUnavailable")

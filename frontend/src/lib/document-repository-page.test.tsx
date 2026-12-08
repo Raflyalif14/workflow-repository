@@ -75,6 +75,12 @@ try {
   official={ ...official,data:[item,granted,shared] };tree=render();assert.deepEqual(counters(tree),[1,0,1,0]);
   tabs(tree)[0].props.onClick();tree=render();assert.deepEqual(counters(tree),[3,0,3,2]);
   assert(tree.some(node => node.props.children===translate('documentPage.standaloneProject')),'Hidden project renders Shared Internal Documents label');
+  const sharedNamedProj={ ...item,id:'shared-crisan',projectId:'p-crisan',project:{ id:'p-crisan',name:'crisan',projectCode:'PCRISAN',clientName:'PT Crisan' },canReadProject:false,accessMode:'SHARED_INTERNAL' };
+  official={ ...official,data:[sharedNamedProj] };tree=render();
+  assert(tree.some(node => node.props.children==='crisan'),'Shared internal project renders real project name crisan');
+  assert(!tree.some(node => node.props.children==='Shared Internal Documents' || node.props.children===translate('documentPage.standaloneProject')),'Shared internal project does not fall back to generic label');
+  assert(!tree.some(node => node.props.href==='/projects/p-crisan'),'Open project link stays hidden when canReadProject is false');
+  official={ ...official,data:[item,granted,shared] };tree=render();
   assert(nodes(row.type(row.props)).some(node => typeof node.props?.children==='string' && node.props.children.includes(translate('documentPage.unknownUploader'))
     || Array.isArray(node.props?.children) && node.props.children.includes(translate('documentPage.unknownUploader'))),'Hidden uploader renders neutral Internal Team label');
   const rows=tree.filter(node => typeof node.type==='function' && node.props.document?.id);

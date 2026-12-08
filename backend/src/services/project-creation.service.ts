@@ -71,14 +71,37 @@ export async function prepareProjectCreationPlan(input: CreateProjectManagementI
     .select('id,name,description,step_order,stage_key,default_role').eq('scenario_id',scenario.id).eq('is_active',true).order('step_order',{ascending:true});
   if (stageError) throw new ProjectCreationRequestError('CREATE_RETRYABLE',503);
   const stages = data || [];
-  const selectedStages = new Set(outputs.map(d => d.stage_key));
   if (!stages.length || outputs.some(d => stages.filter(s => s.stage_key === d.stage_key && s.default_role === 'SA').length !== 1)
     || (mode === 'OPERATIONAL_V2' && (stages.some(s => !s.stage_key || !['SA','SALES'].includes(s.default_role || ''))
       || stages.filter(s => s.default_role === 'SALES').length !== 1))) throw new ProjectCreationRequestError('CREATE_REVIEW_REQUIRED',422);
-  const included = mode === 'OPERATIONAL_V2' && key === 'PRA_TENDER' ? stages.filter(s => s.default_role !== 'SALES') : stages;
-  const rows = buildInitialMilestoneRows('reserved',included,'server-time',scenario,mode === 'OPERATIONAL_V2' ? selectedStages : undefined);
+  let milestones: Array<{ workflow_stage_id: string; document_key?: string | null; name?: string; step_order: number; status: string }>;
+  if (mode === 'OPERATIONAL_V2') {
+    milestones = outputs.map((output, index) => {
+      const saStage = stages.find(s => s.stage_key === output.stage_key && s.default_role === 'SA')!;
+      return {
+        workflow_stage_id: saStage.id,
+        document_key: output.document_key,
+        name: output.title,
+        step_order: index + 1,
+        status: 'CREATED',
+      };
+    });
+    if (key === 'ON_SUBMISSION_TENDER') {
+      const salesStage = stages.find(s => s.default_role === 'SALES')!;
+      milestones.push({
+        workflow_stage_id: salesStage.id,
+        document_key: null,
+        name: salesStage.name,
+        step_order: milestones.length + 1,
+        status: 'CREATED',
+      });
+    }
+  } else {
+    milestones = buildInitialMilestoneRows('reserved', stages, 'server-time', scenario)
+      .map(r => ({ workflow_stage_id: r.workflow_stage_id, step_order: r.step_order, status: r.status }));
+  }
   return { scenario: {id:scenario.id,name:scenario.name,workflow_model:scenario.workflow_model,workflow_version:scenario.workflow_version},
-    stages, selected_keys:selected, milestones:rows.map(r=>({workflow_stage_id:r.workflow_stage_id,step_order:r.step_order,status:r.status})), outputs };
+    stages, selected_keys:selected, milestones, outputs };
 }
 async function verifyStoredFile(storagePath: string, sha256: string, size: number): Promise<void> {
   // Exact immutable object only. Absence, provider error, and content mismatch never authorize re-upload/delete.

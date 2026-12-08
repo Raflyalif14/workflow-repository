@@ -2,6 +2,7 @@ import { requireRepositoryArray } from "@/lib/document-repository";
 import { useBusinessRequest } from "./use-business-request";
 import { requireRepositorySession, useRepositorySession } from './use-repository-session';
 import type { DocumentAccessMetadata } from './use-document-access';
+import { useOptionalAuth } from "@/components/auth/auth-provider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { ProjectOutputDocumentFile, ProjectOutputDocumentItem, ProjectOutputDocumentVersion } from "@/types/project";
@@ -118,10 +119,12 @@ export interface OutputDocumentBatchResponse {
 }
 
 export function useOutputDocuments(projectId?: string) {
+  const auth = useOptionalAuth();
+  const authReady = auth ? !auth.isLoading && Boolean(auth.user) : true;
   return useQuery<OutputDocumentsResponse>({
     queryKey: outputDocumentKeys.project(projectId || ""),
-    queryFn: () => apiClient<OutputDocumentsResponse>(`/projects/${projectId}/output-documents`),
-    enabled: Boolean(projectId),
+    queryFn: ({ signal }) => apiClient<OutputDocumentsResponse>(`/projects/${projectId}/output-documents`, { signal }),
+    enabled: Boolean(projectId) && authReady,
     refetchOnWindowFocus: true,
   });
 }

@@ -7,7 +7,7 @@ type ChartRow = { status: string; name: string; value: number; color: string };
 
 export default function WorkStatusChart({ data }: { data: ChartRow[] }) {
   return (
-    <ResponsiveContainer width="100%" height="100%">
+    <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={160}>
       <PieChart>
         <Pie data={data} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={57} outerRadius={78} paddingAngle={2} stroke="none" isAnimationActive={false}>
           {data.map(row => <Cell key={row.status} fill={row.color} />)}

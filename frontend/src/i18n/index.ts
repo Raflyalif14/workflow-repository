@@ -84,6 +84,25 @@ export function translateOutputStatus(status?: string | null, language: AppLangu
   return key ? dictionaries[language].outputStatus[key as keyof typeof en.outputStatus] : translate("common.notAvailable", {}, language);
 }
 
+/**
+ * Resolves calendar event status across milestone, output document, and approval dictionaries.
+ */
+export function translateCalendarEventStatus(status?: string | null, language: AppLanguage = activeLanguage): string {
+  const normalized = status?.trim().toUpperCase();
+  if (!normalized) return dictionaries[language].milestoneStatus.UNKNOWN;
+  if (normalized === "NOT_STARTED") return dictionaries[language].milestoneStatus.CREATED;
+  if (normalized in dictionaries.en.outputStatus) {
+    return dictionaries[language].outputStatus[normalized as keyof typeof en.outputStatus];
+  }
+  if (normalized in dictionaries.en.milestoneStatus) {
+    return dictionaries[language].milestoneStatus[normalized as keyof typeof en.milestoneStatus];
+  }
+  if (normalized in dictionaries.en.approvalStatus) {
+    return dictionaries[language].approvalStatus[normalized as keyof typeof en.approvalStatus];
+  }
+  return dictionaries[language].milestoneStatus.UNKNOWN;
+}
+
 export function translateOutputName(key: string, fallbackName: string, language: AppLanguage = activeLanguage): string {
   return key in dictionaries.en.outputName
     ? dictionaries[language].outputName[key as keyof typeof en.outputName]

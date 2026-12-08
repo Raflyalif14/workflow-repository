@@ -198,7 +198,7 @@ export const getHeadSaOutputReviewItems = (
   label: translate("dashboardWork.outputAwaiting"),
   title: item.projectName,
   description: item.count === 1 ? translate("dashboardWork.outputAwaitingOne") : translate("dashboardWork.outputAwaitingCount", { count: item.count }),
-  state: "Pending review",
+  state: translate("approvalStatus.PENDING"),
   href: getOutputDocumentsHref(item.projectId, item.milestoneId),
   actionLabel: translate("dashboardWork.reviewOutputs"),
 }));
@@ -445,30 +445,30 @@ export const getSalesDashboardItems = (projects: Project[], userId?: string): Da
 export const getDashboardSnapshotTitle = (role: DashboardRole): string => {
   switch (role) {
     case "SALES":
-      return "Project pipeline";
+      return translate("dashboardPage.snapshotSales");
     case "HEAD_SA":
-      return "Review snapshot";
+      return translate("dashboardPage.snapshotHead");
     case "SA":
-      return "Delivery snapshot";
+      return translate("dashboardPage.snapshotSa");
     case "SUPER_ADMIN":
-      return "Operations snapshot";
+      return translate("dashboardPage.snapshotAdmin");
     default:
-      return "Workspace snapshot";
+      return translate("dashboardPage.snapshotDefault");
   }
 };
 
 export const getDashboardQueueTitle = (role: DashboardRole): string => {
   switch (role) {
     case "SALES":
-      return "Project follow-up";
+      return translate("dashboardPage.queueSales");
     case "HEAD_SA":
-      return "Review queue";
+      return translate("dashboardPage.queueHead");
     case "SA":
-      return "Assigned work";
+      return translate("dashboardPage.queueSa");
     case "SUPER_ADMIN":
-      return "Operational follow-up";
+      return translate("dashboardPage.queueAdmin");
     default:
-      return "Additional work";
+      return translate("dashboardPage.queueDefault");
   }
 };
 
@@ -481,7 +481,7 @@ export const hasAdditionalDashboardItems = (items: DashboardWorkItem[]): boolean
   getAdditionalDashboardItems(items, 1).length > 0;
 
 export const formatDashboardActivityLabel = (action?: string | null): string =>
-  action ? formatActivityAction(action) : "Activity";
+  action ? formatActivityAction(action) : translate("copy.activity");
 
 export const formatDashboardDate = (value?: string | null): string | null => {
   if (!value) return null;
@@ -622,16 +622,19 @@ export const getDashboardProjectHealthLabel = (
   role: DashboardRole
 ): string => {
   if (project.overdueMilestones > 0) {
-    return `${project.overdueMilestones} overdue milestone${project.overdueMilestones === 1 ? "" : "s"}`;
+    return translate(
+      project.overdueMilestones === 1 ? "dashboardPage.healthOverdueOne" : "dashboardPage.healthOverdueCount",
+      { count: project.overdueMilestones }
+    );
   }
   if (role === "HEAD_SA" && project.status === "ACTIVE" && !project.hasPic && project.currentRole === "HEAD_SA") {
-    return "Needs PIC";
+    return translate("dashboardPage.healthNeedsPic");
   }
   if (role === "SUPER_ADMIN" && project.status === "ACTIVE" && project.percentage !== null && project.percentage < 25) {
-    return "Low progress";
+    return translate("dashboardPage.healthLowProgress");
   }
-  if (project.status === "ACTIVE" && project.percentage === null) return "Active";
-  if (project.status === "ACTIVE") return "On track";
+  if (project.status === "ACTIVE" && project.percentage === null) return translate("dashboardPage.healthActive");
+  if (project.status === "ACTIVE") return translate("dashboardPage.healthOnTrack");
   return formatDashboardLabel(project.status);
 };
 

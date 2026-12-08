@@ -210,35 +210,37 @@ export function ProjectPlanCard({
             </p>
           )}
 
-          <div className="flex shrink-0 flex-wrap gap-2 border-t border-border/40 pt-3">
-            {canSubmit && (
-              <Button size="sm" className="gap-1.5 shadow-none" onClick={onSubmit} disabled={isSubmitting}>
-                <Send className="h-3.5 w-3.5" />
-                <span>{translateI18n(isSubmitting ? "projectDetail.submitting" : approval?.status === "REJECTED" ? "nextAction.resubmitPlan" : "nextAction.submitPlanAction")}</span>
-              </Button>
-            )}
-            {canReview && (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="border-destructive/30 text-destructive hover:bg-destructive/10 gap-1.5"
-                  onClick={() => onReviewDecision("REJECT")}
-                >
-                  <X className="h-3.5 w-3.5" />
-                  <span>{translateI18n("copy.rejectPlan")}</span>
+          {(canSubmit || canReview) && (
+            <div className="flex shrink-0 flex-wrap gap-2 border-t border-border/40 pt-3">
+              {canSubmit && (
+                <Button size="sm" className="gap-1.5 shadow-none" onClick={onSubmit} disabled={isSubmitting}>
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{translateI18n(isSubmitting ? "projectDetail.submitting" : approval?.status === "REJECTED" ? "nextAction.resubmitPlan" : "nextAction.submitPlanAction")}</span>
                 </Button>
-                <Button
-                  size="sm"
-                  className="gap-1.5 shadow-none"
-                  onClick={() => onReviewDecision("APPROVE")}
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  <span>{translateI18n("copy.approveActivate")}</span>
-                </Button>
-              </>
-            )}
-          </div>
+              )}
+              {canReview && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-destructive/30 text-destructive hover:bg-destructive/10 gap-1.5"
+                    onClick={() => onReviewDecision("REJECT")}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>{translateI18n("copy.rejectPlan")}</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="gap-1.5 shadow-none"
+                    onClick={() => onReviewDecision("APPROVE")}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{translateI18n("copy.approveActivate")}</span>
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -248,7 +250,7 @@ export function ProjectPlanCard({
 }
 
 function PlanApprovalBadge({ status }: { status: string }) {
-  if (status === "APPROVED") return <Badge variant="success">{translateI18n("milestoneStatus.APPROVED")}</Badge>;
-  if (status === "REJECTED") return <Badge variant="destructive">{translateI18n("approvalStatus.REJECTED")}</Badge>;
-  return <Badge variant="warning">{translateI18n("copy.pendingReview")}</Badge>;
+  if (status === "APPROVED") return <Badge variant="success" className="self-start sm:self-auto">{translateI18n("milestoneStatus.APPROVED")}</Badge>;
+  if (status === "REJECTED") return <Badge variant="destructive" className="self-start sm:self-auto">{translateI18n("approvalStatus.REJECTED")}</Badge>;
+  return <Badge variant="warning" className="self-start sm:self-auto">{translateI18n("copy.pendingReview")}</Badge>;
 }

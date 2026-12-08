@@ -14,7 +14,7 @@ export function useMeetings(options:{projectId?:string;status?:string;page?:numb
  if(options.projectId)query.set('projectId',options.projectId);
  if(options.status&&options.status!=='ALL')query.set('status',options.status);
  query.set('page',String(options.page||1));
- return useQuery<{items:Meeting[];total:number;page:number;totalPages:number}>({queryKey:['calendar','meetings',scope.key,options],enabled:scope.enabled,staleTime:30000,refetchInterval:30000,refetchOnWindowFocus:true,
+  return useQuery<{items:Meeting[];total:number;page:number;totalPages:number}>({queryKey:['calendar','meetings',scope.key,options],enabled:scope.enabled,staleTime:30000,refetchInterval:30000,refetchIntervalInBackground:false,refetchOnWindowFocus:true,
   queryFn:()=>{requireRepositorySession(scope);return apiClient('/calendar/meetings?'+query);}});
 }
 export function useCalendarEvents(from:string,to:string){
@@ -33,6 +33,6 @@ export function useMeetingMutation(minutes=false){
 
 export function useMeetingConflicts(projectId:string,startsAt:string,endsAt:string|null,meetingId?:string){
  const scope=useRepositorySession();
- return useQuery<{count:number;limited:boolean;noPic:boolean}>({queryKey:['calendar','conflicts',scope.key,projectId,startsAt,endsAt,meetingId],enabled:scope.enabled&&!!startsAt,staleTime:0,refetchOnWindowFocus:true,refetchInterval:30000,
+ return useQuery<{count:number;limited:boolean;noPic:boolean}>({queryKey:['calendar','conflicts',scope.key,projectId,startsAt,endsAt,meetingId],enabled:scope.enabled&&!!startsAt,staleTime:15000,refetchOnWindowFocus:true,refetchInterval:30000,refetchIntervalInBackground:false,
  queryFn:()=>{requireRepositorySession(scope);return apiClient(`/calendar/projects/${projectId}/meeting-conflicts`,{method:'POST',body:JSON.stringify({startsAt,endsAt,meetingId})});}});
 }

@@ -10,6 +10,7 @@ import {
   SubmitProjectPlanInput,
 } from '../validators/project-plan.validator';
 import { DeadlineService } from './deadline.service';
+import { isWeekend } from '../utils/dates';
 import {
   notifyProjectPlanApproved,
   notifyProjectPlanRejected,
@@ -20,6 +21,7 @@ import {
   ScenarioWorkflowConfiguration,
 } from './milestone.service';
 import { advanceToNextMilestone } from './workflow-progression.service';
+import { EmailNotificationService } from './email-notification.service';
 
 type Actor = { userId: string; role: string; fullName: string };
 type ProjectPlanStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -233,7 +235,12 @@ export class ProjectPlanApprovalService {
       throw new Error('A complete initial timeline is required before submitting the project plan.');
     }
     for (const milestone of getExecutableMilestones(milestones, workflowMode)) {
-      const calculated = await DeadlineService.calculateDeadline(milestone.start_date!, milestone.duration_working_days!);
+      if (isWeekend(milestone.start_date!)) {
+        throw new Error(`Timeline start date must be a working day (Monday–Friday) for milestone '${milestone.name}'.`);
+      }
+      const calculated = await DeadlineService.calculateDeadline(milestone.start_date!, milestone.duration_working_days!, {
+        requireWorkingStartDate: true,
+      });
       if (normalizeDateKey(milestone.due_date!) !== calculated.due_date) {
         throw new Error(`Timeline deadline is invalid for milestone '${milestone.name}'.`);
       }
@@ -256,6 +263,12 @@ export class ProjectPlanApprovalService {
       due_date: string;
     }>;
 
+    for (const item of input.milestones) {
+      if (isWeekend(item.startDate)) {
+        throw new Error('Start date must be a working day (Monday–Friday).');
+      }
+    }
+
     const documentEntries = input.milestones.filter(item => item.outputDocumentId);
     let outputTimeline: Awaited<ReturnType<typeof calculateOutputTimeline>> = { outputs: [], milestones: [] };
     if (documentEntries.length) {
@@ -272,7 +285,9 @@ export class ProjectPlanApprovalService {
     for (const item of input.milestones.filter(item => !item.outputDocumentId)) {
       const milestone = milestoneMap.get(item.milestoneId);
       if (!milestone) throw new Error('Milestone not found in this project timeline.');
-      const calculated = await DeadlineService.calculateDeadline(item.startDate, item.durationWorkingDays);
+      const calculated = await DeadlineService.calculateDeadline(item.startDate, item.durationWorkingDays, {
+        requireWorkingStartDate: true,
+      });
       const update = buildInitialTimelineUpdate(milestone, calculated, workflowMode);
       updates.push({ milestone, ...update });
     }
@@ -335,11 +350,23 @@ export class ProjectPlanApprovalService {
         assertOperationalV2ApprovalPic(workflowMode, picId);
         await this.assertTimelineValid(projectId, workflowMode, project.active_phase_id);
       }
-      return runPicMutation('review_project_plan_pic_atomic', {
+      const result = await runPicMutation('review_project_plan_pic_atomic', {
         p_project_id: projectId, p_approval_id: expectedApprovalId, p_actor_id: actor.userId,
         p_decision: decision, p_note: note?.trim() || null, p_pic_id: picId || null,
         p_expected_revision: request.expected_pic_revision, p_request_id: request.request_id,
       });
+      if (!result?.replayed) {
+        void EmailNotificationService.dispatchProjectPlanReviewEmails({
+          projectId,
+          projectName: project.name,
+          salesId: project.sales_id,
+          picId,
+          previousPicId: project.pic_id,
+          decision,
+          note,
+        });
+      }
+      return result;
     }
     // LEGACY v1 keeps its Set Deadline/activation behavior; all metadata and audit now commit together.
     const pending = expectedApprovalId ? null : await this.getPendingApproval(projectId, project.active_phase_id);
@@ -353,11 +380,11 @@ export class ProjectPlanApprovalService {
         duration_working_days: m.duration_working_days, due_date: m.due_date })) } : {}),
     }, { requestId: context?.request_id });
     if (decision === 'REJECTED') {
-      if (!result._businessReplayed) await notifyProjectPlanRejected(project);
+      if (!result._businessReplayed) await notifyProjectPlanRejected(project, note);
       return { ...result, ...buildRejectedProjectPlanReviewResult(project.status) };
     }
     const progression = await advanceToNextMilestone(projectId, result.set_deadline_milestone.id, actor);
-    if (!result._businessReplayed) await notifyProjectPlanApproved(project);
+    if (!result._businessReplayed) await notifyProjectPlanApproved(project, note);
     return { ...result, ...progression };
   }
 
