@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, ".."),
   experimental: {
+    inlineCss: true,
     staleTimes: {
       dynamic: 30,
       static: 180,

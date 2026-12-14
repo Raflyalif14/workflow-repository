@@ -52,10 +52,10 @@ async function main(){
   const fill=async(label,value)=>{
    await cdp.evaluate(`(()=>{const l=[...document.querySelectorAll('label')].find(e=>e.querySelector('span')?.textContent.startsWith(${JSON.stringify(label)}));const input=l?.querySelector('input,textarea');if(!input)throw Error('Missing input');Object.getOwnPropertyDescriptor(input instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   };
-  assert(await cdp.evaluate(`(()=>{const fields=[...document.querySelectorAll('form input')];return fields.filter(e=>e.required).length===2&&fields.filter(e=>e.type==='datetime-local'&&!e.required).length===1&&document.body.textContent.includes(${JSON.stringify(en.meetings.requiredHelp)});})()`),'Required fields and optional end are indicated');
+  assert(await cdp.evaluate(`(()=>{const fields=[...document.querySelectorAll('form input')];return fields.filter(e=>e.required).length===3&&fields.filter(e=>e.type==='datetime-local'&&!e.required).length===1&&document.body.textContent.includes(${JSON.stringify(en.meetings.requiredHelp)});})()`),'Required fields and optional end are indicated');
   const future=new Date();future.setDate(future.getDate()+2);future.setHours(10,0,0,0);
   const local=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-  await fill(en.meetings.name,'Synthetic planning meeting');await fill(en.meetings.starts,local(future));await fill(en.meetings.agenda,'Synthetic agenda');
+  await fill(en.meetings.name,'Synthetic planning meeting');await fill(en.meetings.starts,local(future));await fill(en.meetings.location,'Conference Room A');await fill(en.meetings.agenda,'Synthetic agenda');
   await cdp.wait(`document.body.textContent.includes(${JSON.stringify(en.meetings.overlapWarning.replace('{count}','1'))})`,'conflict warning');
   assert(await cdp.evaluate(`document.body.textContent.includes(${JSON.stringify(en.meetings.limitedCheck)})`));
   await cdp.click(button(en.meetings.submit));await cdp.wait(`document.querySelector('#project-meetings').textContent.includes(${JSON.stringify(en.meetings.PENDING)})`,'pending meeting');

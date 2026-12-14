@@ -8,17 +8,21 @@ import type { Project } from '../types/project';
 const originalLoad = (Module as any)._load;
 let user = { id: 'sales', role: 'SALES' };
 let meetingRows:any[]=[];
+let writes: any[] = [];
+export async function testProjectMeetingsUi() {
 (Module as any)._load = function (name: string, ...args: any[]) {
   if (name.endsWith('/auth-provider')) return { useAuth: () => ({ user }) };
   if (name.endsWith('/language-provider')) return { useLanguage: () => ({ t: translate,formatDate:(value:string)=>value }) };
   if (name.endsWith('/use-calendar')) return {
-    useMeetingMutation: () => ({ isError: false, isPending: false, isSuccess: false }),
+    useMeetingMutation: () => ({ isError: false, isPending: false, isSuccess: false, reset() {}, mutateAsync: async (v: any) => { writes.push(v); } }),
     useMeetings: () => ({ data: { items: meetingRows, totalPages: 1 }, isLoading: false, isError: false }),
   };
   return originalLoad.call(this, name, ...args);
 };
 try {
-  const { ProjectMeetings } = require('../components/projects/project-meetings');
+  const { ProjectMeetings, RescheduleMeeting } = require('../components/projects/project-meetings');
+  const { Button } = require('../components/ui/button');
+  const { Input } = require('../components/ui/input');
   const { MeetingMinutes, MinutesEditor } = require('../components/projects/meeting-minutes');
   // Mirror the project detail API: pic is nested and pic_id is absent.
   const project: Pick<Project, 'id' | 'sales_id' | 'pic' | 'status' | 'is_postponed'> = {
@@ -57,8 +61,109 @@ try {
     const editEditorHtml=renderToStaticMarkup(React.createElement(MinutesEditor,{meeting:finishedMeeting,onClose:()=>{}}));
     assert(editEditorHtml.includes('checked=""') || editEditorHtml.includes('checked '), 'Edit MoM starts with completion checkbox checked by default');
   }
+
+  // Interactive required Location / Meeting Link validation in ProjectMeetings and RescheduleMeeting (EN/ID)
+  const expand = (node: any): any[] => {
+    if (!node) return [];
+    if (Array.isArray(node)) return node.flatMap(expand);
+    if (!React.isValidElement(node)) return [node];
+    const el = node as React.ReactElement<any>;
+    if (typeof el.type === 'function' && el.type.name === 'MeetingLocationField') {
+      return expand((el.type as any)(el.props));
+    }
+    return [el, ...expand(el.props.children)];
+  };
+  const hooks = { state: React.useState, ref: React.useRef };
+  const flush = () => new Promise(r => setImmediate(r));
+  try {
+    let slots: any[] = [], cursor = 0;
+    (React as any).useState = (initial: any) => {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
+      return [slots[index], (v: any) => { slots[index] = typeof v === 'function' ? v(slots[index]) : v; }];
+    };
+    (React as any).useRef = (initial: any) => slots[cursor++] ??= { current: initial };
+
+    for (const locale of ['en', 'id'] as const) {
+      setActiveLanguage(locale);
+      slots = [];
+      writes = [];
+      const renderCreate = () => { cursor = 0; return expand(ProjectMeetings({ project })); };
+      const openCreateBtn = renderCreate().find(n => n?.type === Button && React.Children.toArray(n.props.children).includes(translate('meetings.request')));
+      assert(openCreateBtn, 'Request meeting button renders');
+      openCreateBtn.props.onClick();
+
+      let tree = renderCreate();
+      const locLabel = tree.find(n => n?.type === 'label' && expand(n.props.children).some(c => c?.type === 'span' && React.Children.toArray(c.props.children).includes(translate('meetings.location'))));
+      assert(locLabel, 'Location label exists');
+      const locSpan = expand(locLabel).find(n => n?.type === 'span');
+      assert(expand(locSpan).some(n => n?.type === 'span' && n.props?.children === '*' && n.props?.['aria-hidden'] === 'true'), 'Location field displays * required marker');
+      let locInput = tree.find(n => n?.type === Input && n.props.id === `meeting-create-location-${project.id}`);
+      assert.equal(locInput.props.required, true, 'Location input has required attribute');
+      assert.equal(locInput.props.placeholder, undefined, 'Location placeholder must not be added or changed');
+      assert(!tree.some(n => n?.props?.role === 'alert' && n.props.children === translate('meetings.locationRequired')), 'No location error before submit');
+
+      const allInputs = tree.filter(n => n?.type === Input);
+      allInputs[0].props.onChange({ target: { value: 'Kickoff Meeting' } });
+      allInputs[1].props.onChange({ target: { value: '2030-05-01T10:00' } });
+      await renderCreate().find(n => n?.type === 'form').props.onSubmit({ preventDefault() {} });
+      await flush();
+      assert.equal(writes.length, 0, 'Empty location blocks meeting creation');
+      tree = renderCreate();
+      assert(tree.some(n => n?.props?.role === 'alert' && n.props.children === translate('meetings.locationRequired')), `Shows ${locale} locationRequired error on empty submit`);
+      assert.equal(tree.find(n => n?.type === Input && n.props.id === `meeting-create-location-${project.id}`).props['aria-invalid'], true);
+
+      locInput = tree.find(n => n?.type === Input && n.props.id === `meeting-create-location-${project.id}`);
+      locInput.props.onChange({ target: { value: '   ' } });
+      await renderCreate().find(n => n?.type === 'form').props.onSubmit({ preventDefault() {} });
+      await flush();
+      assert.equal(writes.length, 0, 'Whitespace-only location blocks meeting creation');
+      tree = renderCreate();
+      assert(tree.some(n => n?.props?.role === 'alert' && n.props.children === translate('meetings.locationRequired')), `Shows ${locale} locationRequired error on whitespace submit`);
+
+      tree.find(n => n?.type === Input && n.props.id === `meeting-create-location-${project.id}`).props.onChange({ target: { value: '  Google Meet  ' } });
+      tree = renderCreate();
+      assert(!tree.some(n => n?.props?.role === 'alert' && n.props.children === translate('meetings.locationRequired')), 'Valid location clears error');
+      await tree.find(n => n?.type === 'form').props.onSubmit({ preventDefault() {} });
+      await flush();
+      assert.equal(writes.length, 1, 'Valid non-empty location submits create request');
+      assert.equal(writes[0].body.location, 'Google Meet', 'Location is trimmed in create payload');
+
+      // RescheduleMeeting checks
+      slots = [];
+      writes = [];
+      const futureMeeting: any = {
+        id: 'm-future', projectId: project.id, projectName: 'Project', picName: 'SA',
+        title: 'Kickoff', agenda: '', location: 'Room 1', startsAt: '2030-05-01T10:00:00Z',
+        endsAt: null, status: 'APPROVED', revision: 1, reviewNote: null, reviewedAt: null,
+      };
+      const renderReschedule = () => { cursor = 0; return expand(RescheduleMeeting({ meeting: futureMeeting })); };
+      renderReschedule().find(n => n?.type === Button && React.Children.toArray(n.props.children).includes(translate('meetings.reschedule'))).props.onClick();
+      let rTree = renderReschedule();
+      let rLocInput = rTree.find(n => n?.type === Input && n.props.id === 'meeting-reschedule-location-m-future');
+      assert.equal(rLocInput.props.required, true);
+      assert.equal(rLocInput.props.placeholder, undefined);
+      rTree.filter(n => n?.type === Input)[1].props.onChange({ target: { value: '2030-05-02T10:00' } });
+      rLocInput.props.onChange({ target: { value: '   ' } });
+      await renderReschedule().find(n => n?.type === 'form').props.onSubmit({ preventDefault() {} });
+      await flush();
+      assert.equal(writes.length, 0, 'Whitespace location blocks reschedule submission');
+      rTree = renderReschedule();
+      assert(rTree.some(n => n?.props?.role === 'alert' && n.props.children === translate('meetings.locationRequired')), `Shows ${locale} locationRequired error on reschedule`);
+      rTree.find(n => n?.type === Input && n.props.id === 'meeting-reschedule-location-m-future').props.onChange({ target: { value: '  Room 2B  ' } });
+      await renderReschedule().find(n => n?.type === 'form').props.onSubmit({ preventDefault() {} });
+      await flush();
+      assert.equal(writes.length, 1);
+      assert.equal(writes[0].body.action, 'RESCHEDULE');
+      assert.equal(writes[0].body.location, 'Room 2B');
+    }
+  } finally {
+    (React as any).useState = hooks.state;
+    (React as any).useRef = hooks.ref;
+  }
   console.log('Meeting request visibility: actual nested PIC DTO, missing PIC, ownership, roles and project state passed in EN/ID.');
 } finally {
   (Module as any)._load = originalLoad;
   setActiveLanguage('en');
+}
 }

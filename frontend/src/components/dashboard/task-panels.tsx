@@ -9,6 +9,7 @@ import type { DashboardData } from '@/types/dashboard';
 import { formatDashboardDate } from '@/lib/dashboard-ux';
 import { getPriorityTasks } from '@/lib/dashboard-tasks';
 import { getLocalDateOnlyKey } from '@/lib/dates';
+import { TaskHubSkeletonBody } from './dashboard-skeletons';
 
 type Task = NonNullable<DashboardData['workTasks']>[number];
 
@@ -40,11 +41,15 @@ export function TaskPanels({ tasks, loading }: { tasks: Task[]; loading: boolean
           onClick={() => { setView(option); setExpanded(false); }}
           className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view === option ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
           {t(option === 'priority' ? 'workflowUpdate.priority' : 'taskHub.all')}
-          {!loading && <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-xs text-primary">{option === 'priority' ? priority.length : list.length}</span>}
+          {loading ? (
+            <span aria-hidden="true" className="inline-block h-5 w-6 animate-pulse rounded-md bg-primary/10" />
+          ) : (
+            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-xs text-primary">{option === 'priority' ? priority.length : list.length}</span>
+          )}
         </button>)}
       </div>
     </div>
-    {loading ? <p role="status" className="p-5 text-sm text-muted-foreground">{t('common.loading')}</p>
+    {loading ? <TaskHubSkeletonBody />
       : items.length ? <ul id="dashboard-task-items" aria-label={t(view === 'priority' ? 'workflowUpdate.priority' : 'taskHub.all')} className="divide-y divide-border px-5">
         {visible.map(task => {
           const days = taskDeadlineDays(task);

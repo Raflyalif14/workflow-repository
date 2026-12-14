@@ -69,7 +69,11 @@ async function run() {
     setAuthTokens({ accessToken:'old',refreshToken:'refresh' });
     const storedSession = getAuthSession()!;
     globalThis.fetch = (async () => response(503)) as typeof fetch;
-    render(); let tree = await settle();
+    let loadingTree = render();
+    assert.notEqual(loadingTree.props.children, child, 'Initial loading must not expose protected UI');
+    const loadingMarkup = renderToStaticMarkup(loadingTree.props.children);
+    assert(loadingMarkup.includes('<aside') && loadingMarkup.includes('<header'), 'Initial loading renders shell skeleton immediately instead of full-screen Loading text');
+    let tree = await settle();
     assert.equal(tree.props.value.user,null); assert.equal(tree.props.value.profileError,'temporary');
     assert.equal(getAuthSession()?.id,storedSession.id,'An unavailable profile service preserves the session on reload');
     assert.notEqual(tree.props.children,child,'Unverified role cannot open protected UI');

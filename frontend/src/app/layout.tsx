@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import { AppFrame } from "@/components/auth/app-frame";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
-const plusJakartaSans = localFont({
-  src: "./fonts/PlusJakartaSans-Variable.ttf",
-  weight: "200 800",
-  style: "normal",
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
   display: "swap",
   variable: "--font-jakarta",
+  preload: true,
+  adjustFontFallback: true,
 });
 
 export const metadata: Metadata = {

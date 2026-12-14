@@ -1,6 +1,5 @@
 import { en } from "./en";
-import { id } from "./id";
-import type { TranslationKey, TranslationParams } from "./types";
+import type { TranslationKey, TranslationParams, TranslationSchema } from "./types";
 
 export type AppLanguage = "en" | "id";
 export type { TranslationKey, TranslationParams };
@@ -15,7 +14,26 @@ export function resolveLanguagePreference(accountLanguage?: string | null, cache
 export function getLanguageCacheKey(userId?: string) {
   return userId ? `workflow-locale:${userId}` : "workflow-locale";
 }
-const dictionaries = { en, id } as const;
+const dictionaries: { en: TranslationSchema; id?: TranslationSchema } = { en };
+if (process.env.NODE_ENV === "test") {
+  // Keep synchronous access to both dictionaries inside Node unit tests.
+  dictionaries.id = (require("./id") as typeof import("./id")).id;
+}
+
+let idLoadPromise: Promise<void> | null = null;
+export function isLanguageLoaded(language: AppLanguage): boolean {
+  return language === "en" || Boolean(dictionaries.id);
+}
+
+export async function ensureLanguageLoaded(language: AppLanguage): Promise<void> {
+  if (language !== "id" || dictionaries.id) return;
+  idLoadPromise ??= import("./id").then((mod) => {
+    dictionaries.id = mod.id;
+  });
+  await idLoadPromise;
+}
+
+const getDictionary = (language: AppLanguage): TranslationSchema => dictionaries[language] ?? dictionaries.en;
 let activeLanguage: AppLanguage = DEFAULT_LANGUAGE;
 
 export function setActiveLanguage(language: AppLanguage) { activeLanguage = language; }
@@ -24,8 +42,8 @@ export function getIntlLocale(language: AppLanguage = activeLanguage) { return l
 
 export function translate(key: TranslationKey, params: TranslationParams = {}, language: AppLanguage = activeLanguage): string {
   const [domain, entry] = key.split(".") as [keyof typeof en, string];
-  const dictionary = dictionaries[language] as Record<string, Record<string, string>>;
-  const template = dictionary[domain]?.[entry] || (dictionaries.en as Record<string, Record<string, string>>)[domain]?.[entry] || key;
+  const dictionary = getDictionary(language) as unknown as Record<string, Record<string, string>>;
+  const template = dictionary[domain]?.[entry] || (dictionaries.en as unknown as Record<string, Record<string, string>>)[domain]?.[entry] || key;
   return template.replace(/\{(\w+)\}/g, (match, name: string) => Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match);
 }
 
@@ -56,32 +74,32 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions, 
 
 export function translateRole(role?: string | null, language: AppLanguage = activeLanguage) {
   const key = role && role in dictionaries.en.role ? role : "UNKNOWN";
-  return dictionaries[language].role[key as keyof typeof en.role];
+  return getDictionary(language).role[key as keyof typeof en.role];
 }
 
 export function translateProjectStatus(status?: string | null, language: AppLanguage = activeLanguage) {
   const key = status && status in dictionaries.en.projectStatus ? status : "UNKNOWN";
-  return dictionaries[language].projectStatus[key as keyof typeof en.projectStatus];
+  return getDictionary(language).projectStatus[key as keyof typeof en.projectStatus];
 }
 
 export function translateMilestoneStatus(status?: string | null, language: AppLanguage = activeLanguage) {
   const key = status && status in dictionaries.en.milestoneStatus ? status : "UNKNOWN";
-  return dictionaries[language].milestoneStatus[key as keyof typeof en.milestoneStatus];
+  return getDictionary(language).milestoneStatus[key as keyof typeof en.milestoneStatus];
 }
 
 export function translateApprovalStatus(status?: string | null, language: AppLanguage = activeLanguage) {
   const key = status && status in dictionaries.en.approvalStatus ? status : "UNKNOWN";
-  return dictionaries[language].approvalStatus[key as keyof typeof en.approvalStatus];
+  return getDictionary(language).approvalStatus[key as keyof typeof en.approvalStatus];
 }
 
 export function translateDocumentStatus(status?: string | null, language: AppLanguage = activeLanguage) {
   const key = status && status in dictionaries.en.documentStatus ? status : "UNKNOWN";
-  return dictionaries[language].documentStatus[key as keyof typeof en.documentStatus];
+  return getDictionary(language).documentStatus[key as keyof typeof en.documentStatus];
 }
 
 export function translateOutputStatus(status?: string | null, language: AppLanguage = activeLanguage) {
   const key = status && status in dictionaries.en.outputStatus ? status : null;
-  return key ? dictionaries[language].outputStatus[key as keyof typeof en.outputStatus] : translate("common.notAvailable", {}, language);
+  return key ? getDictionary(language).outputStatus[key as keyof typeof en.outputStatus] : translate("common.notAvailable", {}, language);
 }
 
 /**
@@ -89,22 +107,23 @@ export function translateOutputStatus(status?: string | null, language: AppLangu
  */
 export function translateCalendarEventStatus(status?: string | null, language: AppLanguage = activeLanguage): string {
   const normalized = status?.trim().toUpperCase();
-  if (!normalized) return dictionaries[language].milestoneStatus.UNKNOWN;
-  if (normalized === "NOT_STARTED") return dictionaries[language].milestoneStatus.CREATED;
+  const dictionary = getDictionary(language);
+  if (!normalized) return dictionary.milestoneStatus.UNKNOWN;
+  if (normalized === "NOT_STARTED") return dictionary.milestoneStatus.CREATED;
   if (normalized in dictionaries.en.outputStatus) {
-    return dictionaries[language].outputStatus[normalized as keyof typeof en.outputStatus];
+    return dictionary.outputStatus[normalized as keyof typeof en.outputStatus];
   }
   if (normalized in dictionaries.en.milestoneStatus) {
-    return dictionaries[language].milestoneStatus[normalized as keyof typeof en.milestoneStatus];
+    return dictionary.milestoneStatus[normalized as keyof typeof en.milestoneStatus];
   }
   if (normalized in dictionaries.en.approvalStatus) {
-    return dictionaries[language].approvalStatus[normalized as keyof typeof en.approvalStatus];
+    return dictionary.approvalStatus[normalized as keyof typeof en.approvalStatus];
   }
-  return dictionaries[language].milestoneStatus.UNKNOWN;
+  return dictionary.milestoneStatus.UNKNOWN;
 }
 
 export function translateOutputName(key: string, fallbackName: string, language: AppLanguage = activeLanguage): string {
   return key in dictionaries.en.outputName
-    ? dictionaries[language].outputName[key as keyof typeof en.outputName]
+    ? getDictionary(language).outputName[key as keyof typeof en.outputName]
     : fallbackName;
 }

@@ -1,4 +1,5 @@
 'use strict';
+process.env.NODE_ENV ??= 'test';
 const path = require('node:path'), fs = require('node:fs'), Module = require('node:module');
 const frontend = path.resolve(__dirname, '..');
 require('ts-node').register({ project: path.join(frontend, 'tsconfig.json'), transpileOnly: true,

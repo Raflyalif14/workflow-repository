@@ -2,14 +2,18 @@
 
 import { useLanguage } from "@/components/i18n/language-provider";
 import { translate as translateI18n } from "@/i18n";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState } from "react";
 import { resolveScenarioKey } from "@/constants/scenarios";
 import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCheck, Clock3 } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
-import { PhaseWorkStatusPanel } from "@/components/dashboard/phase-work-status-panel";
-import { HeadSaProjectValuesPanel } from "@/components/dashboard/head-sa-project-values-panel";
-import { RecentActivityPanel } from "@/components/dashboard/recent-activity-panel";
+import {
+  PipelineSummarySkeleton,
+  RecentActivityPanelSkeleton,
+  WorkStatusPanelSkeleton,
+  WorkloadPanelSkeleton,
+} from "@/components/dashboard/dashboard-skeletons";
 import { useApprovals, useApprovalStats } from "@/hooks/use-approvals";
 import { canReadApprovalOverview } from "@/lib/approval-overview-access";
 import { useDashboard } from "@/hooks/use-dashboard";
@@ -40,10 +44,54 @@ import {
 } from "@/lib/dashboard-overview";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { ProjectDeliveryRow } from "@/components/dashboard/project-delivery-row";
-import { QuickInsightsPanel } from "@/components/dashboard/quick-insights-panel";
-import { SolutionArchitectWorkloadPanel } from "@/components/dashboard/solution-architect-workload-panel";
 import { TaskPanels } from "@/components/dashboard/task-panels";
-import { SalesPipelineSummary } from "@/components/dashboard/sales-pipeline-summary";
+
+const PhaseWorkStatusPanel =
+  process.env.NODE_ENV === "test"
+    ? (require("@/components/dashboard/phase-work-status-panel") as typeof import("@/components/dashboard/phase-work-status-panel")).PhaseWorkStatusPanel
+    : dynamic(() => import("@/components/dashboard/phase-work-status-panel").then((mod) => mod.PhaseWorkStatusPanel), {
+        ssr: false,
+        loading: () => <WorkStatusPanelSkeleton />,
+      });
+
+const HeadSaProjectValuesPanel =
+  process.env.NODE_ENV === "test"
+    ? (require("@/components/dashboard/head-sa-project-values-panel") as typeof import("@/components/dashboard/head-sa-project-values-panel")).HeadSaProjectValuesPanel
+    : dynamic(() => import("@/components/dashboard/head-sa-project-values-panel").then((mod) => mod.HeadSaProjectValuesPanel), {
+        ssr: false,
+        loading: () => <PipelineSummarySkeleton />,
+      });
+
+const SolutionArchitectWorkloadPanel =
+  process.env.NODE_ENV === "test"
+    ? (require("@/components/dashboard/solution-architect-workload-panel") as typeof import("@/components/dashboard/solution-architect-workload-panel")).SolutionArchitectWorkloadPanel
+    : dynamic(() => import("@/components/dashboard/solution-architect-workload-panel").then((mod) => mod.SolutionArchitectWorkloadPanel), {
+        ssr: false,
+        loading: () => <WorkloadPanelSkeleton />,
+      });
+
+const SalesPipelineSummary =
+  process.env.NODE_ENV === "test"
+    ? (require("@/components/dashboard/sales-pipeline-summary") as typeof import("@/components/dashboard/sales-pipeline-summary")).SalesPipelineSummary
+    : dynamic(() => import("@/components/dashboard/sales-pipeline-summary").then((mod) => mod.SalesPipelineSummary), {
+        ssr: false,
+        loading: () => <PipelineSummarySkeleton />,
+      });
+
+const QuickInsightsPanel =
+  process.env.NODE_ENV === "test"
+    ? (require("@/components/dashboard/quick-insights-panel") as typeof import("@/components/dashboard/quick-insights-panel")).QuickInsightsPanel
+    : dynamic(() => import("@/components/dashboard/quick-insights-panel").then((mod) => mod.QuickInsightsPanel), {
+        ssr: false,
+      });
+
+const RecentActivityPanel =
+  process.env.NODE_ENV === "test"
+    ? (require("@/components/dashboard/recent-activity-panel") as typeof import("@/components/dashboard/recent-activity-panel")).RecentActivityPanel
+    : dynamic(() => import("@/components/dashboard/recent-activity-panel").then((mod) => mod.RecentActivityPanel), {
+        ssr: false,
+        loading: () => <RecentActivityPanelSkeleton />,
+      });
 
 export default function DashboardPage() {
   useLanguage();
@@ -232,7 +280,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {dashboardQuery.data?.workTasks ? <TaskPanels tasks={dashboardQuery.data.workTasks} loading={dashboardQuery.isLoading} /> : <div className={`grid min-w-0 gap-4 ${combineEmptySalesPanels ? "" : "xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] xl:items-start"}`}>
+      {(dashboardQuery.isLoading || dashboardQuery.data?.workTasks) ? <TaskPanels tasks={dashboardQuery.data?.workTasks || []} loading={dashboardQuery.isLoading} /> : <div className={`grid min-w-0 gap-4 ${combineEmptySalesPanels ? "" : "xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] xl:items-start"}`}>
         <section aria-labelledby="next-task-heading" className="dashboard-surface p-4">
           <div className="flex items-center gap-2.5">
             <ClipboardCheck className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -285,7 +333,7 @@ export default function DashboardPage() {
             <p className="mt-1 text-sm text-muted-foreground">{projectDeliveryDescription}</p>
           </div>
           {userRole === "SALES" && <select aria-label={translateI18n("dashboardPage.revenuePhaseFilter")} value={revenuePhase} onChange={event => setRevenuePhase(event.target.value)} className="max-w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"><option value="ALL">{translateI18n("dashboardPage.allScenarios")}</option><option value="PRA_TENDER">Pra-Tender</option><option value="ON_SUBMISSION_TENDER">On Submission Tender</option></select>}
-          {projectDelivery.length > 0 && (
+          {(isProjectDeliveryLoading || projectDelivery.length > 0) && (
             <Link href="/projects" prefetch={true} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
               {translateI18n("dashboardPage.viewAllProjects")}
               <ArrowRight className="h-4 w-4" />
@@ -305,8 +353,8 @@ export default function DashboardPage() {
         )}
 
         {isProjectDeliveryLoading && projectDelivery.length === 0 ? (
-          <div className="space-y-3 p-5" aria-label={translateI18n("dashboardPage.loadingProjects")}>
-            {[0, 1, 2, 3].map((item) => <div key={item} className="h-16 animate-pulse rounded bg-muted" />)}
+          <div className="space-y-3 p-4 sm:p-5" aria-label={translateI18n("dashboardPage.loadingProjects")}>
+            {[0, 1, 2, 3].map((item) => <div key={item} className="h-24 animate-pulse rounded bg-muted sm:h-16" />)}
           </div>
         ) : projectDelivery.length > 0 ? (
           <div className="divide-y divide-border">
@@ -335,7 +383,7 @@ export default function DashboardPage() {
 
       <HeadSaProjectValuesPanel
         role={userRole}
-        pipeline={dashboardQuery.data?.projectPipeline}
+        pipeline={dashboardQuery.data?.projectPipeline ?? (dashboardQuery.isLoading ? null : undefined)}
         onRetry={() => { void dashboardQuery.refetch(); }}
         values={dashboardQuery.data?.headSaProjectValues}
         loading={dashboardQuery.isLoading}
@@ -359,7 +407,7 @@ export default function DashboardPage() {
         ) : isRoleDataLoading ? (
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))] xl:grid-cols-[repeat(4,minmax(0,1fr))]" aria-label={translateI18n("dashboardPage.loadingMetrics")}>
             {[0, 1, 2, 3].map((item) => (
-              <div key={item} className="h-24 animate-pulse rounded-xl border border-border bg-muted sm:h-32" />
+              <div key={item} className="h-32 animate-pulse rounded-xl border border-border bg-muted" />
             ))}
           </div>
         ) : hasPartialError ? (

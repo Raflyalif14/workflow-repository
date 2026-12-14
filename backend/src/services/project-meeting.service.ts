@@ -6,13 +6,14 @@ import { GoogleCalendarWorker } from './google-calendar.worker';
 
 export class MeetingError extends Error { constructor(message:string,readonly statusCode=400){super(message);} }
 const instant=z.string().datetime({offset:true});
+const requiredLocationSchema=z.string().trim().min(1,'Meeting location or link is required.').max(1000);
 export const meetingCreateSchema=z.object({requestId:z.string().uuid(),title:z.string().trim().min(2).max(150),
-  agenda:z.string().trim().max(3000).default(''),location:z.string().trim().max(1000).default(''),startsAt:instant,endsAt:instant.nullish().default(null)}).strict()
+  agenda:z.string().trim().max(3000).default(''),location:requiredLocationSchema,startsAt:instant,endsAt:instant.nullish().default(null)}).strict()
   .refine(v=>!v.endsAt||Date.parse(v.endsAt)>Date.parse(v.startsAt),'Meeting end must follow its start.');
 export const meetingReviewSchema=z.object({requestId:z.string().uuid(),revision:z.number().int().positive(),
   action:z.enum(['APPROVE','REJECT','CANCEL','APPROVE_RESCHEDULE','REJECT_RESCHEDULE']),note:z.string().trim().max(2000).default('')}).strict()
   .refine(v=>!['REJECT','REJECT_RESCHEDULE'].includes(v.action)||v.note.length>0,'A rejection reason is required.');
-export const meetingRescheduleSchema=z.object({requestId:z.string().uuid(),revision:z.number().int().positive(),action:z.literal('RESCHEDULE'),title:z.string().trim().min(2).max(150),agenda:z.string().trim().max(3000).default(''),location:z.string().trim().max(1000).default(''),startsAt:instant,endsAt:instant.nullish().default(null)}).strict().refine(v=>!v.endsAt||Date.parse(v.endsAt)>Date.parse(v.startsAt),'Meeting end must follow its start.');
+export const meetingRescheduleSchema=z.object({requestId:z.string().uuid(),revision:z.number().int().positive(),action:z.literal('RESCHEDULE'),title:z.string().trim().min(2).max(150),agenda:z.string().trim().max(3000).default(''),location:requiredLocationSchema.optional(),startsAt:instant,endsAt:instant.nullish().default(null)}).strict().refine(v=>!v.endsAt||Date.parse(v.endsAt)>Date.parse(v.startsAt),'Meeting end must follow its start.');
 export const calendarRangeSchema=z.object({from:instant,to:instant}).refine(v=>{
  const days=(Date.parse(v.to)-Date.parse(v.from))/86400000;return days>0&&days<=62;
 },'Calendar range must cover 1–62 days.');
@@ -55,10 +56,24 @@ export async function listMeetings(actor:ProjectAccessActor,options:{projectId?:
  if(error)throw safeDatabase(error);
  return {items:(data||[]).map(serializeMeeting),total:count||0,page,totalPages:Math.max(1,Math.ceil((count||0)/50))};
 }
+function validateRequiredMeetingLocation(input:unknown,isUpdate:boolean){
+ if(!input||typeof input!=='object'||Array.isArray(input))return;
+ const body=input as Record<string,unknown>;
+ if(isUpdate){
+  if(body.action!=='RESCHEDULE')return;
+  if(!Object.prototype.hasOwnProperty.call(body,'location')||body.location===undefined)return;
+ }
+ if(typeof body.location!=='string'||body.location.trim().length===0){
+  throw new MeetingError('Meeting location or link is required.',400);
+ }
+}
 export async function mutateMeeting(projectId:string,actor:ProjectAccessActor,input:unknown,meetingId?:string){
  const project=await meetingProject(projectId,actor);
- const parsed=meetingId?z.union([meetingRescheduleSchema,meetingReviewSchema]).parse(input):(meetingCreateSchema.parse(input) as z.infer<typeof meetingCreateSchema>&{action?:never});
  if(meetingId&&!z.string().uuid().safeParse(meetingId).success)throw new MeetingError('Invalid meeting.',422);
+ if(!meetingId&&actor.role!=='SALES')throw new MeetingError('Forbidden.',403);
+ if(meetingId&&input&&typeof input==='object'&&!Array.isArray(input)&&(input as Record<string,unknown>).action==='RESCHEDULE'&&actor.role!=='SALES')throw new MeetingError('Forbidden.',403);
+ validateRequiredMeetingLocation(input,Boolean(meetingId));
+ const parsed=meetingId?z.union([meetingRescheduleSchema,meetingReviewSchema]).parse(input):(meetingCreateSchema.parse(input) as z.infer<typeof meetingCreateSchema>&{action?:never});
  const review=parsed.action!==undefined;
  if(!review&&actor.role!=='SALES'||review&&parsed.action==='RESCHEDULE'&&actor.role!=='SALES'||review&&!['CANCEL','RESCHEDULE'].includes(parsed.action)&&actor.role!=='HEAD_SA'||review&&parsed.action==='CANCEL'&&!['SALES','HEAD_SA'].includes(actor.role))throw new MeetingError('Forbidden.',403);
  const {requestId,...payload}=parsed;

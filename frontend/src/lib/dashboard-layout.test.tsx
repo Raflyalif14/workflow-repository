@@ -76,7 +76,12 @@ try {
 
     }
     role = "HEAD_SA"; mode = "loading";
-    assert(render().includes(translate("dashboardPage.loadingNext")));
+    const headLoading = render();
+    assert(headLoading.includes(translate("dashboardPage.loadingNext")));
+    assert(headLoading.includes('id="next-task-heading"') && headLoading.includes(translate("taskHub.title")), "Loading renders single tabbed Tasks card skeleton");
+    assert(!headLoading.includes('id="quick-insights-heading"'), "Loading no longer stacks separate Priority Task and Quick Insights cards");
+    assert(headLoading.includes(translate("salesPipeline.loading")), "Head SA loading reserves 3-card pipeline space");
+    assert(headLoading.includes(translate("dashboardPage.loadingHealth")), "Loading reserves Work Status chart space");
     mode = "error";
     const failed = render();
     assert(failed.includes('role="alert"') && failed.includes(translate("common.retry")));
@@ -88,7 +93,10 @@ try {
     assert.equal(clear.split(translate("copy.queueClear")).length - 1, 1, "Sales has one empty-state message");
     assert(!clear.includes('id="quick-insights-heading"'), "Equivalent empty insights are merged");
     assert(clear.includes('id="next-task-heading"') && clear.includes('href="/projects"'), "Workspace and full queue remain reachable");
-    mode = "loading"; assert(render().includes('id="quick-insights-heading"'), "Do not treat unresolved work as empty");
+    mode = "loading";
+    const salesLoading = render();
+    assert(salesLoading.includes('id="next-task-heading"') && salesLoading.includes(translate("dashboardPage.loadingNext")) && !salesLoading.includes(translate("copy.queueClear")), "Do not treat unresolved work as empty");
+    assert(!salesLoading.includes('id="quick-insights-heading"'), "Sales loading uses unified tabbed Tasks skeleton");
     mode = "error"; assert(render().includes('id="quick-insights-heading"'), "Do not merge failed sources into empty success");
     const originalFixtureProjects = projects.useProjects;
     const waiting = { id: "wait", name: "Fixture waiting", sales_id: "owner", status: "DRAFT", currentRole: "HEAD_SA", is_postponed: false };

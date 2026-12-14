@@ -28,6 +28,7 @@ import { startSessionActivity } from "@/lib/session-activity";
 import { User } from "@/types/user";
 import { translate } from "@/i18n";
 import { loadVerifiedProfileWithRetry, profileBlocksProtectedUi } from "@/lib/auth-profile";
+import { AppShellSkeleton } from "@/components/dashboard/dashboard-skeletons";
 
 type LoginInput = { email: string; password: string };
 type LoginResponse = {
@@ -54,10 +55,13 @@ const isPublicPath = (pathname: string) =>
 
 const isAuthEntryPath = (pathname: string) => pathname === "/login";
 
-function LoadingSession({ reconnecting = false }: { reconnecting?: boolean }) {
+function LoadingSession({ reconnecting = false, pathname = "/" }: { reconnecting?: boolean; pathname?: string }) {
+  if (!reconnecting) {
+    return <AppShellSkeleton dashboard={pathname === "/"} />;
+  }
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4 text-center text-sm text-muted-foreground" role="status">
-      {translate(reconnecting ? "auth.reconnecting" : "common.loading")}
+      {translate("auth.reconnecting")}
     </div>
   );
 }
@@ -347,16 +351,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [changeInitialPassword, completeFaceLogin, isLoading, loadProfile, login, logout, profileError, user]
   );
 
+  const publicPath = isPublicPath(pathname);
   const canShowPasswordChangeSuccess =
     !user && pathname === authRoutes.changePassword && passwordChangeCompleted;
   const shouldBlock =
-    (isLoading && !user) ||
-    (profileBlocksProtectedUi(Boolean(user), profileError) && !isPublicPath(pathname) && !canShowPasswordChangeSuccess) ||
-    Boolean(user?.mustChangePassword && pathname !== authRoutes.changePassword && !isPublicPath(pathname));
+    (isLoading && !user && !publicPath) ||
+    (profileBlocksProtectedUi(Boolean(user), profileError) && !publicPath && !canShowPasswordChangeSuccess) ||
+    Boolean(user?.mustChangePassword && pathname !== authRoutes.changePassword && !publicPath);
 
   return (
     <AuthContext.Provider value={value}>
-      {shouldBlock ? <LoadingSession reconnecting={profileError === "temporary"} /> : children}
+      {shouldBlock ? <LoadingSession reconnecting={profileError === "temporary"} pathname={pathname || "/"} /> : children}
     </AuthContext.Provider>
   );
 }

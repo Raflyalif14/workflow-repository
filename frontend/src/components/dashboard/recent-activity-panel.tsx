@@ -11,6 +11,7 @@ import { formatActorRoleLabel } from "@/lib/workflow-ux-helpers";
 import { useDashboardActivity } from "@/hooks/use-dashboard";
 import { getAuthSession } from "@/lib/auth";
 import { ActivityFilters } from "./activity-filters";
+import { RecentActivitySkeletonRows } from "./dashboard-skeletons";
 import { buildActivityFilters, EMPTY_ACTIVITY_FILTERS, type ActivityFilterDraft } from "@/lib/dashboard-activity-filters";
 import type { TranslationKey } from "@/i18n";
 import type { DashboardActivityFilters, DashboardActivityPagination, RecentActivity } from "@/types/dashboard";
@@ -87,8 +88,8 @@ export function RecentActivityPanel({ activities: firstActivities, pagination: f
       {!pending && !hasError && query.canRead && pagination && <p aria-live="polite" className="border-b border-border px-4 py-2.5 text-xs text-muted-foreground sm:px-5">{t("activityFilters.results", { count: pagination.total })}</p>}
 
       {loading && !hasError && activities.length === 0 ? (
-        <div role="status" className="space-y-3 p-4 sm:p-5" aria-label={t("dashboardPage.loadingActivity")}>
-          {[0, 1, 2].map(item => <div key={item} className="h-14 animate-pulse rounded bg-muted" />)}
+        <div role="status" className="min-h-[380px] space-y-3 p-4 sm:p-5" aria-label={t("dashboardPage.loadingActivity")}>
+          <RecentActivitySkeletonRows />
         </div>
       ) : activities.length > 0 ? (
         <>

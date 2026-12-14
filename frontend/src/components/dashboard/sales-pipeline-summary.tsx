@@ -2,11 +2,12 @@ import { CheckCircle2, FolderKanban, Layers3 } from 'lucide-react';
 import { formatNumber, translate } from '@/i18n';
 import { formatRevenue } from '@/lib/dashboard-overview';
 import type { DashboardSalesPipeline } from '@/types/dashboard';
+import { PipelineSummarySkeleton } from './dashboard-skeletons';
 
 export function ProjectPipelineSummary({ data, loading, hasError, onRetry }: {
   data?: DashboardSalesPipeline | null; loading: boolean; hasError: boolean; onRetry: () => void;
 }) {
-  if (loading && !data) return <p role="status" className="dashboard-surface p-5 text-sm text-muted-foreground">{translate('salesPipeline.loading')}</p>;
+  if (loading && !data) return <PipelineSummarySkeleton />;
   if (!data || hasError) return <div role="alert" className="dashboard-surface p-5 text-sm text-muted-foreground">
     <p>{translate('salesPipeline.unavailable')}</p><button type="button" onClick={onRetry} className="mt-2 min-h-9 rounded-lg px-3 text-primary hover:bg-primary-soft">{translate('common.retry')}</button>
   </div>;

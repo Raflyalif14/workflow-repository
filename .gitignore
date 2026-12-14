@@ -46,6 +46,10 @@ logs/
 # =========================================
 coverage/
 .nyc_output/
+playwright-report/
+frontend/playwright-report/
+test-results/
+frontend/test-results/
 
 # =========================================
 # TypeScript / Cache

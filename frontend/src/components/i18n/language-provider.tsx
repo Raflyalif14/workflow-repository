@@ -10,9 +10,11 @@ import {
   DEFAULT_LANGUAGE,
   TranslationKey,
   TranslationParams,
+  ensureLanguageLoaded,
   formatDate,
   formatNumber,
   getLanguageCacheKey,
+  isLanguageLoaded,
   resolveLanguagePreference,
   setActiveLanguage,
   translate,
@@ -60,6 +62,16 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const preferredLanguage = user?.preferredLanguage;
 
   const applyLocale = useCallback((nextLocale: AppLanguage) => {
+    const generation = changeGeneration.current;
+    if (!isLanguageLoaded(nextLocale)) {
+      void ensureLanguageLoaded(nextLocale).then(() => {
+        if (generation !== changeGeneration.current) return;
+        setActiveLanguage(nextLocale);
+        setLocaleState(nextLocale);
+        if (typeof document !== "undefined") document.documentElement.lang = nextLocale;
+      });
+      return;
+    }
     setActiveLanguage(nextLocale);
     setLocaleState(nextLocale);
     if (typeof document !== "undefined") document.documentElement.lang = nextLocale;
@@ -97,16 +109,26 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     const userId = user?.id;
     setError(null);
     if (!user) {
+      if (!isLanguageLoaded(nextLocale)) {
+        await ensureLanguageLoaded(nextLocale);
+        if (generation !== changeGeneration.current) return;
+      }
       applyLocale(nextLocale);
       cacheLocale(nextLocale);
       return;
     }
     setIsSaving(true);
     try {
-      const preference = await apiClient<{ language: AppLanguage }>("/auth/preferences/language", {
-        method: "PUT",
-        body: JSON.stringify({ language: nextLocale }),
-      });
+      const [preference] = await Promise.all([
+        apiClient<{ language: AppLanguage }>("/auth/preferences/language", {
+          method: "PUT",
+          body: JSON.stringify({ language: nextLocale }),
+        }),
+        ensureLanguageLoaded(nextLocale),
+      ]);
+      if (preference.language && !isLanguageLoaded(preference.language)) {
+        await ensureLanguageLoaded(preference.language);
+      }
       if (generation === changeGeneration.current && activeUserId.current === userId) {
         applyLocale(preference.language);
         cacheLocale(preference.language, userId);

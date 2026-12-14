@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { formatNumber, translate } from "@/i18n";
 import { getWorkStatusDistribution, DEFAULT_WORK_STATUS_FILTER, type AllWorkStatus, type PhaseWorkStatus, type WorkStatusPhase } from "@/lib/dashboard-phase-status";
+import { WorkStatusRingSkeleton, WorkStatusSkeletonBody } from "./dashboard-skeletons";
 
 type Props = { summary?: PhaseWorkStatus | null; allSummary?: AllWorkStatus | null; loading: boolean; hasError: boolean; refreshing?: boolean; onRetry: () => void };
 
 const WorkStatusChart = dynamic(() => import("./work-status-chart"), {
   ssr: false,
-  loading: () => <div className="mx-auto mt-4 h-40 w-40 rounded-full border-[18px] border-muted" />,
+  loading: () => <WorkStatusRingSkeleton />,
 });
 
 export function PhaseWorkStatusPanel({ summary, allSummary, loading, hasError, refreshing, onRetry }: Props) {
@@ -23,7 +24,21 @@ export function PhaseWorkStatusPanel({ summary, allSummary, loading, hasError, r
   useEffect(() => {
     const element = chartRef.current;
     if (!hasChart || chartVisible || !element) return;
-    setChartVisible(true);
+    if (typeof IntersectionObserver === "undefined") {
+      setChartVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setChartVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "300px" }
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [hasChart, chartVisible]);
   const message = distribution ? null : loading ? translate("dashboardPage.loadingHealth")
     : hasError ? translate("dashboardPage.workStatusError") : translate("dashboardPage.workStatusUnavailable");
@@ -52,7 +67,9 @@ export function PhaseWorkStatusPanel({ summary, allSummary, loading, hasError, r
         {translate(hasError ? "dashboardPage.workStatusStale" : "dashboardPage.workStatusRefreshing")}
         {hasError && <button type="button" onClick={onRetry} className="ml-2 rounded px-2 py-1 text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{translate("common.retry")}</button>}
       </div>}
-      {message ? (
+      {!distribution && loading ? (
+        <WorkStatusSkeletonBody />
+      ) : message ? (
         <div className="mt-5" role={hasError ? "alert" : "status"}>
           <p className="text-sm text-muted-foreground">{message}</p>
           {!loading && (hasError || !distribution) && <button type="button" onClick={onRetry} className="mt-2 rounded-md px-3 py-2 text-sm text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{translate("common.retry")}</button>}
@@ -66,7 +83,7 @@ export function PhaseWorkStatusPanel({ summary, allSummary, loading, hasError, r
             {chartVisible ? (
               <WorkStatusChart data={data} />
             ) : (
-              <div className="mx-auto mt-4 h-40 w-40 rounded-full border-[18px] border-muted" />
+              <WorkStatusRingSkeleton />
             )}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-2xl font-semibold tabular-nums text-foreground">{formatNumber(distribution.total)}</span>

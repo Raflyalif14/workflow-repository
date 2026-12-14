@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, createContext, useContext, useEffect, useRef } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -30,10 +31,14 @@ import { LanguageSwitcher } from "@/components/language-switcher";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { PERSONAL_SETTINGS_ALLOWED_ROLES, canShowNavigationItem } from "@/lib/settings-access";
 import type { TranslationKey } from "@/i18n";
-import { GlobalSearchDialog } from "@/components/global-search-dialog";
 import { NavigationLinkFeedback } from "@/components/navigation-feedback";
 import { UserAccountMenu } from "@/components/auth/user-account-menu";
 import { countAssignedMilestonesNeedingAction } from "@/lib/assigned-milestone-ux";
+
+const GlobalSearchDialog = dynamic(
+  () => import("@/components/global-search-dialog").then((mod) => mod.GlobalSearchDialog),
+  { ssr: false }
+);
 
 // ─── Sidebar Context ───
 interface SidebarContextType {
@@ -196,8 +201,8 @@ export function Sidebar() {
               <div className="relative shrink-0">
                 <Icon
                   className={`h-[17px] w-[17px] transition-colors ${active
-                      ? "text-primary"
-                      : "text-[hsl(var(--sidebar-foreground))] group-hover:text-foreground"
+                    ? "text-primary"
+                    : "text-[hsl(var(--sidebar-foreground))] group-hover:text-foreground"
                     }`}
                 />
                 {compact && badgeCount > 0 && (
@@ -213,8 +218,8 @@ export function Sidebar() {
                   {badgeCount > 0 && (
                     <span
                       className={`ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${active
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-primary/15 text-primary"
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-primary/15 text-primary"
                         }`}
                     >
                       {badgeCount > 99 ? "99+" : badgeCount}
@@ -358,7 +363,7 @@ export function TopBar() {
                 Ctrl K
               </kbd>
             </button>
-            <GlobalSearchDialog open={globalSearchOpen} onOpenChange={setGlobalSearchOpen} />
+            {globalSearchOpen && <GlobalSearchDialog open={globalSearchOpen} onOpenChange={setGlobalSearchOpen} />}
           </div>
         </div>
 
@@ -419,8 +424,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Main Content Area - offset by sidebar width */}
         <div
           className={`min-w-0 transition-[margin-left] duration-300 ease-in-out ${collapsed
-              ? "lg:ml-[var(--sidebar-collapsed-width)]"
-              : "lg:ml-[var(--sidebar-width)]"
+            ? "lg:ml-[var(--sidebar-collapsed-width)]"
+            : "lg:ml-[var(--sidebar-width)]"
             }`}
         >
           <TopBar />
