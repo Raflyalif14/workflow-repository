@@ -1,244 +1,267 @@
-# Workflow Repository Management System (WorkflowHub)
+# WorkflowHub — Workflow Repository System
 
-## Overview
+Internal project and workflow repository built for the **R17 Group Solution Architect** unit. WorkflowHub tracks end-to-end presales and delivery execution from initial **Pra-Tender** setup through **On Submission Tender** outcomes, backed by Supabase PostgreSQL, Supabase Storage, and an Express REST API.
 
-Workflow Repository Management System (**WorkflowHub**) is an internal project and workflow repository for `SUPER_ADMIN`, `SALES`, `HEAD_SA`, and `SA` users. It manages the full project lifecycle (`Pra-Tender` and `On Submission Tender`), 1-to-1 workflow stages and milestones, Project Plan approval and scope changes, PIC assignment, deadline management and approvals, postpone/resume actions, Project Meetings and Minutes of Meeting (MoM), Google Calendar synchronization, a 2-tab document repository, dashboard reporting, in-app notifications, SMTP email notifications, and Telegram notifications.
+---
 
-## Where to start
+## 1. Overview & Key Features
 
-- [Documentation index](docs/README.md): current feature guides, Google Calendar & deadline reminder setup, and historical reports.
-- [Database guide](backend/supabase/README.md): tables grouped by purpose and migration phases through `phase54-performance-indexes.sql`.
-- [Latest workspace audit](docs/workspace-cleanup-2026-10-20.md): unused packages, retained source files, and verification results.
+- **4-Role RBAC (`SUPER_ADMIN`, `SALES`, `HEAD_SA`, `SA`)**:
+  - `SUPER_ADMIN`: User management (create, edit, activate/deactivate, admin password resets), workflow/holiday configuration, operational health, and Telegram delivery-health monitoring.
+  - `SALES`: Creates projects, drafts **Project Timeline Setup** start dates, submits Project Plans, proposes **Edit Outputs** scope changes, requests and reschedules project meetings, manages MoM on owned projects, completes `Tender Process` / final `WON` or `LOST` outcomes with evidence, and requests deadline/postpone actions.
+  - `HEAD_SA`: Reviews Project Plans, assigns and reassigns SA PICs, reviews SA output documents and **Edit Outputs** scope requests, approves/rejects project meetings and reschedules, manages MoM, and executes Head SA stages.
+  - `SA`: Executes assigned stages/milestones, uploads output deliverables and revisions, contributes files/notes, and records MoM on projects where assigned as active PIC.
+  - Authorization is enforced in backend services/controllers and PostgreSQL `SECURITY DEFINER` RPCs; frontend `RoleGuard` provides UI routing only.
+- **Pra-Tender & On Submission Tender Lifecycle**:
+  - Sequential phase flow (`DRAFT` → **Project Timeline Setup** → **Project Plan** approval & PIC assignment → `ACTIVE` **Pra-Tender** → **On Submission Tender** → `COMPLETED` / `WON` / `LOST`).
+  - 1-to-1 output-to-milestone mapping (`1 Output Document = 1 Milestone`), automatic ordering keeping `Tender Process` last in each phase, working-day validation rejecting weekends and configured holidays for planned `start_date` while preserving actual `started_at`, and approved **Edit Outputs** scope updates.
+- **2-Tab Document Repository & Signed URLs**:
+  - Role-scoped tabs (**All accessible** and **My projects** / **Assigned projects**), grouping official repository files and approved milestone outputs with version history, comments, ZIP archive export, in-browser previews (PDF, image, DOCX via `docx-preview`), and short-lived signed URLs from private Supabase Storage (`workflow-documents`).
+- **Project Meetings, Rescheduling, MoM & Work Calendar**:
+  - Sales meeting creation/reschedule requests (required location/meeting link, schedule conflict warnings against approved meetings, optional end time), Head SA review queue, 3-layer RBAC Minutes of Meeting (`notes`, `decisions`, `followUp`), and a consolidated calendar view (`/calendar`).
+- **Google Calendar One-Way Sync**:
+  - Per-user OAuth connection (`calendar.app.created`) for `SALES`, `HEAD_SA`, and `SA` with `login_hint` support, encrypted token storage, immediate sync on approvals/reschedules/cancellations/PIC changes, and a background sync worker.
+- **Notifications (In-App, SMTP Email & Telegram)**:
+  - In-app notifications plus non-blocking SMTP delivery via `nodemailer` (onboarding passwords, password reset, H-1 deadline reminders, plan/output/scope/meeting updates) and optional Telegram linking (`polling`, `webhook`, or `auto` mode) with delivery retry tracking.
+- **Reporting & Internationalization (EN / ID)**:
+  - Project report and MoM exports to **Excel** (`write-excel-file`) and **PDF** (`pdfmake`), light/dark theme toggle, and full English / Bahasa Indonesia i18n with dynamic client chunk loading for Indonesian strings.
 
-| Folder | Purpose |
+---
+
+## 2. Tech Stack & Repository Structure
+
+| Layer | Technologies |
 | --- | --- |
-| `frontend/src` | Pages, UI components, and frontend tests. |
-| `backend/src` | API routes, business rules, workers, and backend tests. |
-| `backend/supabase` | Incremental SQL migrations, preflight/verify checks, and diagnostic SQL. |
-| `services`, `scripts` | Local inference services and supporting tools; includes local camera/face verification. |
-| `docs` | Feature guides, rollout notes, and verification evidence. |
-| `.cache`, `.private` | Local runtime/model files and sensitive local data; do not bulk-delete. |
-| `node_modules`, `.next`, `.next-dev`, `dist` | Installed dependencies and generated build output. |
-
-## Runtime architecture
-
-| Layer | Current runtime |
-| --- | --- |
-| Frontend | Next.js 15, TypeScript, Tailwind CSS, TanStack Query, React Hook Form, Zod |
-| Backend | Node.js, Express, TypeScript, Zod |
-| Database | Supabase PostgreSQL (with RPC transactions & performance indexes) |
-| Authentication | Supabase Auth (with optional local camera sign-in in development) |
-| File storage | Private Supabase Storage (`workflow-documents` bucket) |
-| Email | Nodemailer over SMTP (non-blocking workflow & account emails) |
-| Calendar Sync | Google Calendar API (`calendar.app.created` per-user OAuth + instant & background sync) |
-| Telegram | Telegram Bot API + background retry worker |
-
-The frontend uses the authenticated backend API. Privileged Supabase access (`SUPABASE_SERVICE_ROLE_KEY`), SMTP credentials, Google OAuth secrets, and Telegram bot tokens remain backend-only and must never be exposed through `NEXT_PUBLIC_*` variables or browser code.
-
-## Roles
-
-- `SUPER_ADMIN`: manages user accounts (create, edit, activate/deactivate, and **admin password reset** for other users), workflow templates/holidays, operational health, and Telegram delivery-health monitoring.
-- `SALES`: creates and owns projects, drafts `Project Timeline Setup`, submits Project Plans, proposes **Edit Outputs** scope changes, requests/reschedules meetings, manages **Add/Edit MoM** on owned projects, completes Sales-owned stages (`Tender Process`, final outcomes), requests deadline changes, and postpones/resumes permitted projects.
-- `HEAD_SA`: reviews Project Plans, assigns or reassigns SA PICs, reviews SA output documents and **Edit Outputs** requests, reviews/approves meetings and reschedules, manages **Add/Edit MoM**, and performs `HEAD_SA` workflow stages.
-- `SA`: works on assigned stages/milestones and projects, submits output documents and revisions for review, and manages **Add/Edit MoM** on projects where assigned as active PIC.
-
-Server-side authorization (and PostgreSQL RPC checks for transactional mutations) is the source of truth for these permissions.
-
-## Core Features & Project Workflow
-
-### Project Lifecycle & Sequential Phases
+| **Frontend** | Next.js `15.5.27` (App Router, `standalone` output), React `19`, TypeScript `5.7.3`, Tailwind CSS `3.4.17`, TanStack Query, React Hook Form + Zod, Recharts, Lucide React, `pdfmake`, `write-excel-file`, `docx-preview`, Playwright (`@playwright/test`) |
+| **Backend** | Node.js `22`, Express `4.22.3`, TypeScript `5.7.3`, `@supabase/supabase-js`, Zod, `bcryptjs`, `nodemailer`, `multer`, `helmet`, `cors`, `express-rate-limit` |
+| **Database & Storage** | Supabase PostgreSQL (RPC transactions + indexes), Supabase Auth, Private Supabase Storage (`workflow-documents`) |
 
 ```text
-DRAFT
--> Project Timeline Setup (working-day start dates & scope selection)
--> Project Plan submission
--> HEAD_SA approval (+ SA PIC assignment)
--> ACTIVE (Pra-Tender -> On Submission Tender)
--> Ordered 1-to-1 stage/milestone progression (with Tender Process last)
--> COMPLETED / WON / LOST
+.
+├── .env.example                 # Combined reference template for backend & frontend env vars
+├── .gitignore
+├── docker-compose.yml           # Production container setup (backend:5000, frontend:3000)
+├── package.json                 # Root monorepo convenience scripts
+├── README.md                    # This handover guide
+├── docs/                        # Feature guides, architecture notes, and audit reports
+│   └── README.md                # Documentation index
+├── scripts/                     # Ops helpers (manual-backup.cjs, check-backup-database.cjs, prepare-face-login.cjs)
+├── services/                    # Optional local face-verification Python runtime
+├── backend/
+│   ├── .env.example             # Backend environment variable template
+│   ├── Dockerfile
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── src/
+│   │   ├── config/              # Env parsing (env.ts), Supabase clients
+│   │   ├── constants/           # Domain/workflow constants
+│   │   ├── controllers/         # Express route handlers
+│   │   ├── middlewares/         # Auth, rate limiting, multipart uploads, error handling
+│   │   ├── routes/              # API route definitions (/api/*)
+│   │   ├── services/            # Business logic, workers (Google Calendar, Telegram, reminders), & *.test.ts
+│   │   ├── utils/               # Response, date, crypto/face helpers
+│   │   ├── validators/          # Zod input validators
+│   │   ├── app.ts               # Express app wiring & middleware
+│   │   └── server.ts            # Server entry point (port 5000)
+│   ├── supabase/                # 115 incremental SQL migrations, diagnostics, & README.md
+│   └── tests/                   # Isolated backend CI harness (run-ci.cjs, ci-exclusions.cjs)
+└── frontend/
+    ├── .env.example             # Frontend environment variable template
+    ├── Dockerfile
+    ├── next.config.ts           # Next.js config (.next-dev vs .next, inlineCss, optimizePackageImports)
+    ├── package.json
+    ├── playwright.config.ts     # Playwright E2E configuration (Chromium, http://localhost:3000)
+    ├── tailwind.config.ts
+    ├── tsconfig.json
+    ├── e2e/                     # Playwright E2E specs (excluded from unit test runner)
+    │   └── core-flow.spec.ts
+    ├── public/                  # Static assets (vendor scripts/models where present)
+    ├── src/
+    │   ├── app/                 # App Router pages (/, /login, /projects, /documents, /calendar, /settings, etc.)
+    │   ├── components/          # UI & domain components (dashboard, projects, documents, settings, auth)
+    │   ├── constants/           # Scenario keys & static definitions
+    │   ├── hooks/               # TanStack Query hooks
+    │   ├── i18n/                # EN/ID dictionaries (en.ts, id.ts), translator helpers, & i18n.test.ts
+    │   ├── lib/                 # API client, auth session utils, UX helpers, & unit *.test.ts(x)
+    │   ├── schemas/             # Client-side Zod form schemas
+    │   └── types/               # Shared TypeScript interfaces
+    └── tests/                   # Node unit test runner (run.cjs) & legacy browser CDP scripts (tests/browser/)
 ```
 
-- **1-to-1 Milestone Mapping (`Pra-Tender` & `On Submission Tender`)**: Each selected/required output document maps to its own dedicated milestone (`1 Output Document = 1 Milestone`), enforced across project creation, **Edit Outputs** scope changes, and existing active projects (`phase48`–`phase53`).
-- **`Tender Process` Ordering**: `SALES` / `TENDER_PROCESS` milestones are consistently ordered at the end of a phase after `SA` output milestones (`phase52`).
-- **Working-Day Start Date Validation (`Project Timeline Setup`)**: Both frontend validation and backend validators/services reject weekend (`Saturday`/`Sunday`) and active holiday dates as milestone `start_date` values. Planned `start_date` is preserved when a milestone auto-starts, while the actual execution start timestamp is recorded separately in `started_at` (`phase53`).
-- **`Edit Outputs` (Approved Scope Changes)**: Sales owners can request adding or removing non-started optional outputs on active approved phases (`Edit outputs` / `Ubah output`), subject to `HEAD_SA` approval, atomic scope synchronization, and milestone updates (`phase46`, `phase48`, `phase49`, `phase53`).
-- **Completed / Outcome Semantics**: Completing the final stage finishes the project; historical `APPROVED` milestone statuses are treated as completed-equivalent alongside `COMPLETED`. Retired initiation endpoints return HTTP `410`.
+---
 
-### Project Meetings, Minutes of Meeting (MoM) & Instant Google Calendar Sync
+## 3. Prerequisites & Environment Setup
 
-- **Meetings & Rescheduling**: Sales owners can request project meetings (with optional end time) and propose reschedules on approved upcoming meetings; `HEAD_SA` reviews and approves/rejects requests (`phase37`–`phase40`).
-- **3-Layer RBAC for Add/Edit MoM**: Saving/editing meeting minutes (`notes`, `decisions`, `followUp`) plus PDF export is enforced across three layers—UI controls, backend service (`saveMeetingMinutes` restricted to `SALES`, `SA`, `HEAD_SA`), and PostgreSQL RPC `save_project_meeting_minutes` (`HEAD_SA`, project-owning `SALES`, or currently assigned `SA` PIC) (`phase41`).
-- **Google Calendar Sync (Instant + Polling)**: Connected `SALES`, `SA`, and `HEAD_SA` users sync approved meetings one-way to a dedicated **WorkflowHub** calendar (`calendar.app.created`). Meeting approvals, reschedules, cancellations, deletions, PIC changes, and new OAuth connections trigger `GoogleCalendarWorker.triggerNow` for immediate synchronization alongside the 15-second fallback worker (`phase47`; see [docs/google-calendar.md](docs/google-calendar.md)).
+### Prerequisites
+- **Node.js 22+** and **npm** (Dockerfiles target `node:22-alpine`)
+- **Supabase project** with PostgreSQL migrations applied, Authentication enabled, and private Storage bucket (`workflow-documents`) created
+- **Optional integrations**: SMTP relay (emails), Google Cloud OAuth credentials (`calendar.app.created`), Telegram Bot token, and Playwright Chromium binary (for E2E)
 
-### Authentication, User Management & Reset Password
-
-- **Registration & Onboarding**: Public/internal registration validates `INTERNAL_EMAIL_DOMAIN` (supporting comma-separated domains or `*`). The backend generates a secure initial password, emails it via SMTP, and enforces `must_change_password = true` on first login.
-- **Super Admin User Creation & Admin Password Reset**: `SUPER_ADMIN` can create users (backend generates and emails the initial password) and **Reset Password** for other users from User Management (`POST /api/users/:id/reset-password`). Self-reset is blocked (redirected to Settings). The backend verifies SMTP transport before mutating Supabase Auth, updates the password, sets `must_change_password = true`, invalidates the user's auth cache, records an audit log entry, and emails the temporary password.
-- **Password Policy & Recovery**: Passwords require at least 12 characters with uppercase, lowercase, digit, and special character, without leading/trailing whitespace. Forgot-password responses are enumeration-safe. User Management relies on status activation/deactivation rather than legacy user deletion UI paths.
-
-### Document Repository (2-Tab Access & `Shared internally`)
-
-- **2-Tab Repository & Output Grouping**: Role-scoped repository tabs separate **All accessible** documents from **My projects** (`SALES`) or **Assigned projects** (`SA`/`HEAD_SA`), grouping official repository documents and approved milestone outputs with private version history, comments, ZIP archive export, and short-lived signed URLs (`phase10a5`, `phase29`, `phase32`).
-- **Project Name Resolution for `Shared internally`**: Items shared across projects (`SHARED_INTERNAL`) resolve and display their original source project name and customer metadata cleanly rather than falling back to placeholder text.
-
-### Notifications & SMTP Email (`nodemailer`)
-
-- **In-App, SMTP Email & Telegram**: In-app notifications (`phase10c1`) are paired with non-blocking, fail-safe SMTP email delivery via `nodemailer` (`email.service.ts` and `email-notification.service.ts`) and opt-in Telegram Bot notifications.
-- **Email Triggers**: Account onboarding, self-service password recovery, admin password resets, H-1 deadline reminders, Project Plan submissions/approvals/rejections (+ PIC assignment), output document submissions/approvals/revision requests, scope changes, and meeting/MoM events.
-- **Telegram Reliability**: Uses one-time hashed link tokens, delivery state tracking (`RETRYABLE`, `AMBIGUOUS`, `TERMINAL`), bounded automatic retries for safe retryable failures, and `SUPER_ADMIN` delivery-health visibility (`phase10c4a`–`phase10c7b`).
-
-## Database Migrations
-
-SQL files under `backend/supabase/` are incremental schema-history and operational scripts. They are **not** applied automatically on startup.
-
-Do not sort filenames lexicographically and execute them blindly (`phase10...` sorts before `phase2...`). Always follow the phase order and check `*-preflight.sql` / `*-verify.sql` where provided. See [the database guide](backend/supabase/README.md) for the full phase breakdown through **Phase 54**.
-
-| Capability / Milestone | Migration file(s) |
-| --- | --- |
-| Project Plan approvals & Documents repository | `phase10a-project-plan-approvals.sql`, `phase10a5-documents.sql` |
-| In-app notifications & Telegram delivery | `phase10c1-notifications.sql` through `phase10c7b-telegram-retry-claim.sql` |
-| Auth hardening, output documents, scope & sequential phases | `phase11a-auth-user-hardening.sql` through `phase35-parallel-work-and-outcome-evidence.sql` |
-| Output timeline, Project Meetings & MoM (3-layer RBAC) | `phase36-output-document-timeline.sql` through `phase41-meeting-minutes.sql` |
-| PIC carry-forward, stage evidence & direct tender results | `phase42-carry-phase-pic.sql` through `phase44-record-tender-result-directly.sql` |
-| H-1 deadline reminders & Edit Outputs scope changes | `phase45-deadline-reminders.sql`, `phase46-approved-scope-changes.sql` |
-| Google Calendar integration | `phase47-google-calendar.sql` |
-| 1-to-1 milestone mapping, `Tender Process` last order & `started_at` | `phase48-1to1-milestones.sql` through `phase53-pra-tender-1to1-and-started-at.sql` |
-| Composite & partial performance indexes | `phase54-performance-indexes.sql` |
-
-## Environment Configuration
-
-Copy the templates and replace placeholders with values appropriate to your environment. Never commit `.env` files.
-
-### Backend
+### Environment Files
+Create local `.env` files from the provided templates (never commit `.env` files):
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
-```
-
-Must stay synchronized with [`backend/.env.example`](backend/.env.example):
-
-```env
-PORT=5000
-NODE_ENV=development
-# false (default), loopback/linklocal/uniquelocal, hop count 0-10, or trusted IP/CIDR entries
-TRUST_PROXY=false
-CORS_ORIGIN=http://localhost:3000
-
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_ANON_KEY=your-supabase-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
-SUPABASE_DOCUMENT_BUCKET=workflow-documents
-
-APP_BASE_URL=http://localhost:3000
-# Set SMTP_ENABLED=true to enable real SMTP email delivery via nodemailer
-SMTP_ENABLED=false
-SMTP_HOST=smtp.example.internal
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=
-SMTP_PASS=
-SMTP_FROM="Workflow Repository <no-reply@example.com>"
-PASSWORD_RESET_URL=http://localhost:3000/reset-password
-# Supports comma-separated domains (e.g. example.co.id,gmail.com) or * for any domain
-INTERNAL_EMAIL_DOMAIN=example.co.id
-DEFAULT_REGISTER_ROLE=SA
-
-TELEGRAM_BOT_USERNAME=
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_WEBHOOK_SECRET=
-
-# Optional Google Calendar integration (backend only; see docs/google-calendar.md)
-GOOGLE_CALENDAR_CLIENT_ID=
-GOOGLE_CALENDAR_CLIENT_SECRET=
-GOOGLE_CALENDAR_REDIRECT_URI=http://localhost:3000/settings/google-calendar/callback
-GOOGLE_CALENDAR_APP_URL=http://localhost:3000
-# Generate 32 random bytes encoded as 64 hex characters. Keep stable and private.
-GOOGLE_CALENDAR_TOKEN_KEY=
-```
-
-`SUPABASE_SERVICE_ROLE_KEY`, SMTP credentials (`SMTP_USER`, `SMTP_PASS`), Google OAuth credentials (`GOOGLE_CALENDAR_CLIENT_SECRET`, `GOOGLE_CALENDAR_TOKEN_KEY`), `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET` are **backend-only secrets**.
-
-### Frontend
-
-```powershell
 Copy-Item frontend/.env.example frontend/.env
 ```
 
-Must stay synchronized with [`frontend/.env.example`](frontend/.env.example):
+#### Backend Variables (`backend/.env` — from [`backend/.env.example`](backend/.env.example))
 
-```env
-NEXT_PUBLIC_API_URL=http://localhost:5000/api
-```
+| Variable | Example / Default | Description |
+| --- | --- | --- |
+| `PORT` | `5000` | Express API listening port |
+| `NODE_ENV` | `development` | Runtime mode (`development`, `production`, or `test`) |
+| `TRUST_PROXY` | `false` | Express `trust proxy` (`false`, `loopback`/`linklocal`/`uniquelocal`, hop count `0-10`, or IP/CIDR list) |
+| `CORS_ORIGIN` | `http://localhost:3000` | Allowed frontend origin(s), comma-separated |
+| `SUPABASE_URL` | `https://your-project.supabase.co` | Supabase project URL |
+| `SUPABASE_ANON_KEY` | `your-supabase-anon-key` | Supabase anonymous/public key |
+| `SUPABASE_SERVICE_ROLE_KEY` | `your-supabase-service-role-key` | **Backend-only** privileged Supabase key |
+| `SUPABASE_DOCUMENT_BUCKET` | `workflow-documents` | Private Supabase Storage bucket for documents & evidence |
+| `APP_BASE_URL` | `http://localhost:3000` | Base web URL used in links and callbacks |
+| `SMTP_ENABLED` | `false` | Set `true` to enable real SMTP email sending via `nodemailer` |
+| `SMTP_HOST` | `smtp.example.internal` | SMTP server hostname |
+| `SMTP_PORT` | `587` | SMTP server port (`587` STARTTLS, `465` TLS) |
+| `SMTP_SECURE` | `false` | Set `true` for implicit TLS (`465`) |
+| `SMTP_USER` | *(empty)* | **Backend-only** SMTP username |
+| `SMTP_PASS` | *(empty)* | **Backend-only** SMTP password |
+| `SMTP_FROM` | `"Workflow Repository <no-reply@example.com>"` | Sender header for outgoing emails |
+| `PASSWORD_RESET_URL` | `http://localhost:3000/reset-password` | Frontend reset-password URL included in recovery emails |
+| `INTERNAL_EMAIL_DOMAIN` | `example.co.id` | Allowed registration email domain(s), comma-separated or `*` |
+| `DEFAULT_REGISTER_ROLE` | `SA` | Role assigned on public self-registration (`env.ts` requires `SA`) |
+| `TELEGRAM_BOT_USERNAME` | *(empty)* | Telegram bot handle (without `@`) used for account link URLs |
+| `TELEGRAM_BOT_TOKEN` | *(empty)* | **Backend-only** Telegram Bot API token |
+| `TELEGRAM_WEBHOOK_SECRET` | *(empty)* | **Backend-only** secret token validating Telegram webhook calls |
+| `TELEGRAM_MODE` | `auto` | `auto` (long polling in non-production, webhook in production), `polling`, or `webhook` |
+| `GOOGLE_CALENDAR_CLIENT_ID` | *(empty)* | Google OAuth client ID (optional integration; see [docs/google-calendar.md](docs/google-calendar.md)) |
+| `GOOGLE_CALENDAR_CLIENT_SECRET` | *(empty)* | **Backend-only** Google OAuth client secret |
+| `GOOGLE_CALENDAR_REDIRECT_URI` | `http://localhost:3000/settings/google-calendar/callback` | Registered Google OAuth callback URL |
+| `GOOGLE_CALENDAR_APP_URL` | `http://localhost:3000` | Frontend origin returned after OAuth completion |
+| `GOOGLE_CALENDAR_TOKEN_KEY` | *(empty)* | **Backend-only** 64-char hex key (32 bytes) encrypting stored OAuth tokens |
 
-Never add Supabase service-role keys, SMTP secrets, Google OAuth secrets, or Telegram tokens to frontend environment files.
+#### Frontend Variables (`frontend/.env` — from [`frontend/.env.example`](frontend/.env.example))
 
-## Local Development
+| Variable | Example / Default | Description |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:5000/api` | Public backend API base URL (note: baked into `next build` bundles) |
 
-### Option 1: Root Scripts (Recommended)
+> **Security**: Never place `SUPABASE_SERVICE_ROLE_KEY`, SMTP credentials, Google OAuth secrets/keys, or Telegram secrets in `frontend/.env` or any `NEXT_PUBLIC_*` variable.
 
-From the repository root:
+---
+
+## 4. Running Locally (Windows PowerShell)
+
+All commands below avoid `&&` chaining so they run directly in Windows PowerShell 5.1+.
+
+### Install Dependencies
 
 ```powershell
-# In terminal 1:
-npm.cmd run dev:backend
-
-# In terminal 2:
-npm.cmd run dev:frontend
+npm --prefix backend install
+npm --prefix frontend install
 ```
 
-Frontend development uses `.next-dev`, while production builds use `.next`. Keeping these folders separate prevents a build from replacing chunks used by the running development server.
+*(For Playwright E2E, install the Chromium browser binary once: `npx --prefix frontend playwright install chromium`.)*
 
-### Option 2: Docker Compose
+### Development Mode
 
-Ensure `backend/.env` and `frontend/.env` are configured, then run:
+Run backend and frontend in two separate terminals:
+
+```powershell
+# Terminal 1 — Backend API at http://127.0.0.1:5000 (health: /api/health)
+npm --prefix backend run dev
+```
+
+```powershell
+# Terminal 2 — Frontend app at http://localhost:3000
+npm --prefix frontend run dev
+```
+
+*(Equivalent root aliases: `npm run dev:backend` and `npm run dev:frontend`. Note that `frontend/next.config.ts` compiles dev builds into `.next-dev` and production builds into `.next` so they do not overwrite each other.)*
+
+### Production Mode (Local Build & Start)
+
+```powershell
+# Terminal 1 — Build & start backend on port 5000
+npm --prefix backend run build
+npm --prefix backend run start
+```
+
+```powershell
+# Terminal 2 — Build & start frontend on port 3000
+npm --prefix frontend run build
+npm --prefix frontend run start
+```
+
+### Docker Compose (Production Containers)
+
+After configuring `backend/.env` and `frontend/.env`, run:
 
 ```powershell
 docker compose up --build
 ```
 
-The images use Node.js 22 and run both services in production mode on ports `5000` and `3000`. The frontend API address is embedded at build time through `NEXT_PUBLIC_API_URL` in `docker-compose.yml` (rebuild the frontend image after changing it). Camera sign-in requires development mode and the local Python/model runtime via Option 1.
+Services listen on `http://localhost:5000` (`workflow-backend`) and `http://localhost:3000` (`workflow-frontend`). Because `NEXT_PUBLIC_API_URL` is passed as a build `ARG` in `docker-compose.yml`, rebuild the `frontend` image whenever changing the API URL.
 
-Default local addresses:
+---
 
-- Frontend: `http://localhost:3000`
-- Backend API: `http://localhost:5000/api`
-- Health check: `http://localhost:5000/api/health`
+## 5. Testing & Verification
 
-## Verification
+Ensure backend (`127.0.0.1:5000`) and frontend (`localhost:3000`) are running before executing Playwright E2E tests.
 
-Run the full monorepo check from the repository root:
+### Monorepo Checks (Root)
 
 ```powershell
-npm.cmd run check
+npm run check         # Runs typecheck (backend & frontend), lint (frontend), and unit tests
+npm run typecheck     # Typecheck backend & frontend
+npm run lint          # ESLint check on frontend/src
+npm run test          # Backend test:ci + Frontend unit tests
+npm run build         # Production build for backend & frontend
 ```
 
-Or run individual root and per-package scripts:
+### Backend & Frontend Individual Commands
 
 ```powershell
-npm.cmd run typecheck                 # Typecheck backend & frontend
-npm.cmd run lint                      # Lint frontend code (eslint src)
-npm.cmd run test                      # Run backend test:ci & frontend test suite
-npm.cmd run build                     # Build backend & frontend bundles
+# Backend
+npm --prefix backend run typecheck
+npm --prefix backend run test:ci     # Isolated CI runner; excludes 8 local Python/face-model suites
 
-npm.cmd --prefix backend run typecheck
-npm.cmd --prefix backend run test:ci  # Isolated CI suite (excludes 8 local Python/model tests)
-npm.cmd --prefix frontend run typecheck
-npm.cmd --prefix frontend run lint
-npm.cmd --prefix frontend run test
-npm.cmd --prefix frontend run check   # typecheck + lint + test
-git diff --check                      # Whitespace and conflict check
+# Frontend
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run test       # Runs src/**/*.test.ts(x) + face-detection-assets.cjs (excludes e2e/)
+npm --prefix frontend run check      # typecheck + lint + test (Note: chains with && inside package.json)
 ```
 
-## Security Notes
+### Playwright E2E Smoke Suite
 
-- Never commit `.env` files, credentials, tokens, passwords, or webhook secrets.
-- Keep `SUPABASE_SERVICE_ROLE_KEY`, SMTP secrets, Google Calendar OAuth secrets/keys, Telegram bot tokens, and webhook secrets backend-only.
-- Do not log credentials, temporary passwords, tokens, or signed document URLs.
-- Supabase document storage is private; signed download URLs are short-lived and issued only after backend access verification.
-- Password reset responses avoid account enumeration, and admin password reset preflights SMTP before changing user credentials.
-- Server-side role checks and PostgreSQL RPC guards enforce authorization; frontend `RoleGuard` is UI guidance, not the security boundary.
-- Telegram identity linking prevents silent reassignment to another application user, and ambiguous Telegram deliveries are not retried automatically.
+[`frontend/e2e/core-flow.spec.ts`](frontend/e2e/core-flow.spec.ts) signs in via `/login`, verifies Dashboard (`/`), navigates `/projects` → `/projects/[id]`, checks `/documents` and `/calendar`, and asserts zero console/page runtime errors. It reads credentials strictly from environment variables and skips cleanly when unset.
 
-## Production Readiness
+```powershell
+$env:E2E_EMAIL="user@example.com"
+$env:E2E_PASSWORD="your-test-password"
+npm --prefix frontend run test:e2e
+```
 
-Core application functionality is implemented. Production deployment, fresh-database bootstrap verification, final security review, and full multi-role UAT remain separate finalization work and are not represented as completed by this repository.
+Interactive Playwright UI mode:
+
+```powershell
+$env:E2E_EMAIL="user@example.com"
+$env:E2E_PASSWORD="your-test-password"
+npm --prefix frontend run test:e2e:ui
+```
+
+*(Optional legacy CDP scripts also live under `frontend/tests/browser/` for targeted isolated fixture checks.)*
+
+---
+
+## 6. Handover & Maintenance Notes
+
+- **Database Migrations (`backend/supabase/`)**: Contains 115 incremental `.sql` scripts (`phase1.sql` through `phase54-performance-indexes.sql`, plus `*-preflight.sql`, `*-verify.sql`, transaction tests, and diagnostics). Migrations are **not** executed automatically on backend start. **Never sort and run files alphabetically** (`phase10...` precedes `phase2...`); follow the phase sequence and safety notes in [`backend/supabase/README.md`](backend/supabase/README.md). Use [`backend/supabase/workflow-healthcheck.sql`](backend/supabase/workflow-healthcheck.sql) to audit workflow consistency.
+- **Database Seeds**: There is no standalone automated database seed script in the repository. Initial accounts, workflow templates/scenarios, and holidays are managed via the SQL migration phases in `backend/supabase/` and in-app administration (`SUPER_ADMIN` User Management and Settings → Workflows / Registration).
+- **Telegram Mode (`polling` vs `webhook`)**: Keep `TELEGRAM_MODE=polling` (or `auto`, which resolves to polling when `NODE_ENV !== "production"`) for local development. In production (`NODE_ENV=production`), `auto` expects `webhook` alongside a configured `TELEGRAM_WEBHOOK_SECRET` and public HTTPS webhook URL. Notice `docker-compose.yml` sets `NODE_ENV=production` inside containers.
+- **Google Calendar Sync**: Requires `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`, `GOOGLE_CALENDAR_REDIRECT_URI`, `GOOGLE_CALENDAR_APP_URL`, and a stable 64-character hex `GOOGLE_CALENDAR_TOKEN_KEY`. See [`docs/google-calendar.md`](docs/google-calendar.md) for OAuth setup and troubleshooting.
+- **Key Configuration & Operational Files**:
+  - Backend env/CORS/trust-proxy rules: [`backend/src/config/env.ts`](backend/src/config/env.ts), [`backend/src/app.ts`](backend/src/app.ts), [`backend/src/routes/index.ts`](backend/src/routes/index.ts)
+  - Frontend build, CSS inline, & package import optimization: [`frontend/next.config.ts`](frontend/next.config.ts), [`frontend/src/app/layout.tsx`](frontend/src/app/layout.tsx)
+  - Translation dictionaries (`en` default + dynamic `id` chunk): [`frontend/src/i18n/index.ts`](frontend/src/i18n/index.ts), [`frontend/src/i18n/en.ts`](frontend/src/i18n/en.ts), [`frontend/src/i18n/id.ts`](frontend/src/i18n/id.ts)
+  - Manual database backup & verification utilities: [`scripts/manual-backup.cjs`](scripts/manual-backup.cjs), [`scripts/check-backup-database.cjs`](scripts/check-backup-database.cjs), [`docs/manual-backup.md`](docs/manual-backup.md)
+  - Local camera/face sign-in runtime (development/local Python model files): [`scripts/prepare-face-login.cjs`](scripts/prepare-face-login.cjs), [`docs/README.md`](docs/README.md)
